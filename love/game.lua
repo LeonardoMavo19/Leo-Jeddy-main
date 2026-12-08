@@ -2072,6 +2072,37 @@ local function drawVenezuelanBoss(enemy)
     end
   end
 
+  -- === Sprite pixel-art del jefe (si existe); si no, respaldo por formas ===
+  local bossSpr = game.bossSprites and game.bossSprites[id]
+  if bossSpr then
+    local fi = (math.floor(phase * 0.6) % #bossSpr) + 1
+    local img = bossSpr[fi]
+    local iw, ih = img:getWidth(), img:getHeight()
+    local bscale = 62 / ih
+    -- Sombra de contacto bajo el jefe
+    love.graphics.setColor(0.02, 0.02, 0.03, 0.55)
+    love.graphics.ellipse("fill", 0, -1, 22, 7)
+    love.graphics.setColor(1, 1, 1, 1)
+    love.graphics.draw(img, 0, 1, 0, bscale, bscale, iw / 2, ih)
+    -- Flash blanco al recibir daño
+    if enemy.hitFlash and enemy.hitFlash > 0 then
+      love.graphics.setColor(1, 1, 1, 0.6)
+      love.graphics.draw(img, 0, 1, 0, bscale, bscale, iw / 2, ih)
+    end
+    love.graphics.pop() -- fin de scale lookDir
+    -- Mini barra de vida sobre la cabeza del Boss
+    if enemy.maxHp and enemy.maxHp > 1 then
+      local hpPct = clamp(enemy.hp / enemy.maxHp, 0, 1)
+      local bCol = enemy.color or { 1.0, 0.35, 0.40 }
+      love.graphics.setColor(0.06, 0.08, 0.10, 0.88)
+      love.graphics.rectangle("fill", -24, -66, 48, 6, 2, 2)
+      love.graphics.setColor(bCol[1], bCol[2], bCol[3])
+      love.graphics.rectangle("fill", -23, -65, 46 * hpPct, 4, 1, 1)
+    end
+    love.graphics.pop() -- fin de translate(x, y)
+    return
+  end
+
   if id == "el_silbon" then
     -- =========================================================================
     -- 1. EL SILBÓN (El silbador errante de los llanos con su saco de huesos)
@@ -4065,6 +4096,22 @@ function love.load()
       img2:setFilter("linear", "linear")
       game.bossAssets[name .. "_face"] = img2
     end
+  end
+
+  -- Sprites pixel-art animados de los jefes para el combate (N cuadros variables)
+  game.bossSprites = {}
+  for _, name in ipairs(bossNames) do
+    local frames = {}
+    for f = 1, 12 do
+      local ok, im = pcall(love.graphics.newImage, "assets/bosses/ingame/" .. name .. "_" .. f .. ".png")
+      if ok and im then
+        im:setFilter("nearest", "nearest")
+        frames[#frames + 1] = im
+      else
+        break
+      end
+    end
+    if #frames >= 2 then game.bossSprites[name] = frames end
   end
 end
 
