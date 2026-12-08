@@ -1326,7 +1326,7 @@ local function updateGame(dt)
     if game.stoneCooldown <= 0 then
       if (player.stones or 0) > 0 then
         player.stones = player.stones - 1
-        player.throwTimer = 0.2 -- pose de lanzamiento
+        player.throwTimer = 0.28 -- secuencia de lanzamiento (4 cuadros)
         player.aimFacingX = game.aimInput.x
         local count = player.projectileCount or 1
         local speed = player.stoneSpeed or 390
@@ -1798,20 +1798,23 @@ local function drawPlayer(player)
     local sp = game.playerSprites
     local img, flipRef
     if (player.throwTimer or 0) > 0 then
-      img = sp.throw
+      local prog = 1 - (player.throwTimer / 0.28)
+      local fi = math.min(4, math.max(1, math.floor(prog * 4) + 1))
+      img = sp.throw[fi]
       flipRef = (player.aimFacingX ~= 0 and player.aimFacingX) or facingX
     elseif player.isMoving then
-      img = (math.sin(player.walkTimer or 0) >= 0) and sp.walk1 or sp.walk2
+      local fi = (math.floor((player.walkTimer or 0) * 0.95) % 6) + 1
+      img = sp.walk[fi]
       flipRef = facingX
     else
       img = sp.front
       flipRef = facingX
     end
     local iw, ih = img:getWidth(), img:getHeight()
-    local spr = 1.72
+    local spr = 1.4 -- escala del sprite (44x60) a un tamano acorde en pantalla
     local flip = ((flipRef or 0) < -0.15) and -1 or 1
     love.graphics.setColor(1, 1, 1, 1)
-    love.graphics.draw(img, 0, -bodyBob, 0, flip * spr, spr, iw / 2, ih)
+    love.graphics.draw(img, 0, -bodyBob, 0, flip * spr, spr, iw / 2, 57)
     love.graphics.pop()
     return
   end
@@ -3997,16 +4000,21 @@ function love.load()
     badge = love.graphics.newFont(11),
   }
 
-  -- Sprites pixel-art del jugador: idle, caminar x2 y lanzar (si existen)
+  -- Sprites pixel-art del jugador: idle + caminar (6) + lanzar (4)
   game.playerSprites = nil
   do
-    local files = { front = "boy_front", walk1 = "boy_walk1", walk2 = "boy_walk2", throw = "boy_throw" }
-    local sprites, okAll = {}, true
-    for key, file in pairs(files) do
-      local ok, im = pcall(love.graphics.newImage, "assets/player/" .. file .. ".png")
-      if ok and im then sprites[key] = im else okAll = false end
+    local okAll = true
+    local function L(path)
+      local ok, im = pcall(love.graphics.newImage, path)
+      if ok and im then return im end
+      okAll = false
+      return nil
     end
-    if okAll then game.playerSprites = sprites end
+    local sp = { walk = {}, throw = {} }
+    sp.front = L("assets/player/boy_front.png")
+    for i = 1, 6 do sp.walk[i] = L("assets/player/boy_walk" .. i .. ".png") end
+    for i = 1, 4 do sp.throw[i] = L("assets/player/boy_throw" .. i .. ".png") end
+    if okAll then game.playerSprites = sp end
   end
 
   game.bossAssets = {}
