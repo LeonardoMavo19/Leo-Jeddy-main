@@ -590,6 +590,7 @@ local function startWave(waveNumber)
     local bossTier = math.floor(game.wave / 5)
     local bossIndex = ((bossTier - 1) % #VENEZUELAN_BOSSES) + 1
     game.currentBossData = VENEZUELAN_BOSSES[bossIndex]
+    game.lastBossData = VENEZUELAN_BOSSES[bossIndex] -- se conserva para el Game Over
     game.enemiesTotal = 1 + math.min(5, 1 + bossTier) -- 1 Boss + esbirros
     game.spawnInterval = 2.0
     game.maxEnemies = 5
@@ -671,6 +672,7 @@ local function resetGame()
   game.screenShake = 0
   game.playerUpgrades = {}
   game.defeatedBossReward = nil
+  game.lastBossData = nil
   game.touches = {}
   game.leftTouch = nil
   game.rightTouch = nil
@@ -3163,40 +3165,76 @@ local function drawHud()
     local bData = game.currentBossData
     if isBossWave and bData then
       local bCol = bData.color or { 1.0, 0.35, 0.40 }
-      local cardW = 460
-      local cardH = 82
-      local cardX = math.floor(width / 2 - cardW / 2)
+      local artImg = game.bossAssets and game.bossAssets[bData.assetKey]
 
-      love.graphics.setColor(0.04, 0.08, 0.07, 0.92 * alpha)
-      love.graphics.rectangle("fill", cardX, bannerY - 14, cardW, cardH, 14, 14)
-      love.graphics.setColor(bCol[1], bCol[2], bCol[3], alpha)
-      love.graphics.rectangle("line", cardX, bannerY - 14, cardW, cardH, 14, 14)
+      -- Animacion de entrada: la ilustracion crece y aparece de golpe
+      local appear = clamp((3.6 - (game.waveBannerTimer or 0)) / 0.4, 0, 1)
+      local pop = 0.82 + 0.18 * appear
 
-      -- Retrato si existe
-      local portraitImg = game.bossAssets and game.bossAssets[bData.assetKey .. "_face"]
-      if portraitImg then
-        local pSize = 54
+      if artImg then
+        local baseW = 232
+        local artW = baseW * pop
+        local artH = artW * (artImg:getHeight() / artImg:getWidth())
+        local artX = width / 2 - artW / 2
+        local artY = math.floor(height * 0.30) -- bajo el arte para no chocar con el HUD de Miedo/Morral
+
+        -- Halo de color del jefe (resplandor aditivo)
+        love.graphics.setBlendMode("add")
+        love.graphics.setColor(bCol[1], bCol[2], bCol[3], 0.16 * alpha)
+        love.graphics.rectangle("fill", artX - 16, artY - 16, artW + 32, artH + 32, 18, 18)
+        love.graphics.setBlendMode("alpha")
+
+        -- Marco oscuro de fondo
+        love.graphics.setColor(0.02, 0.03, 0.05, 0.85 * alpha)
+        love.graphics.rectangle("fill", artX - 6, artY - 6, artW + 12, artH + 12, 10, 10)
+
+        -- Ilustracion del jefe
         love.graphics.setColor(1, 1, 1, alpha)
-        local sx = pSize / portraitImg:getWidth()
-        local sy = pSize / portraitImg:getHeight()
-        love.graphics.draw(portraitImg, cardX + 16, bannerY, 0, sx, sy)
+        love.graphics.draw(artImg, artX, artY, 0, artW / artImg:getWidth(), artH / artImg:getHeight())
+
+        -- Borde resplandeciente en el color del jefe
+        love.graphics.setLineWidth(2.5)
         love.graphics.setColor(bCol[1], bCol[2], bCol[3], alpha)
-        love.graphics.rectangle("line", cardX + 16, bannerY, pSize, pSize, 4, 4)
+        love.graphics.rectangle("line", artX - 6, artY - 6, artW + 12, artH + 12, 10, 10)
+        love.graphics.setLineWidth(1)
+
+        -- Etiqueta flotante "JEFE" sobre la ilustracion
+        local tagW = 110
+        local tagX = width / 2 - tagW / 2
+        local tagY = artY - 24
+        love.graphics.setColor(bCol[1], bCol[2], bCol[3], alpha)
+        love.graphics.rectangle("fill", tagX, tagY, tagW, 20, 10, 10)
+        love.graphics.polygon("fill", tagX + 12, tagY + 10, tagX + 16, tagY + 5, tagX + 20, tagY + 10, tagX + 16, tagY + 15)
+        love.graphics.polygon("fill", tagX + tagW - 20, tagY + 10, tagX + tagW - 16, tagY + 5, tagX + tagW - 12, tagY + 10, tagX + tagW - 16, tagY + 15)
+        love.graphics.setFont(game.fonts.badge or game.fonts.small)
+        love.graphics.setColor(0.04, 0.04, 0.06, alpha)
+        love.graphics.printf("JEFE", tagX, tagY + 4, tagW, "center")
+
+        -- Subtitulo y lore bajo la ilustracion (el nombre ya va en el arte)
+        love.graphics.setFont(game.fonts.button)
+        love.graphics.setColor(0.03, 0.04, 0.06, 0.9 * alpha)
+        love.graphics.printf(bData.subtitle, width / 2 - 229, artY + artH + 11, 460, "center")
+        love.graphics.setColor(0.96, 0.97, 0.93, alpha)
+        love.graphics.printf(bData.subtitle, width / 2 - 230, artY + artH + 10, 460, "center")
+        love.graphics.setFont(game.fonts.small)
+        love.graphics.setColor(bCol[1], bCol[2], bCol[3], alpha * 0.92)
+        love.graphics.printf("\"" .. bData.lore .. "\"", width / 2 - 230, artY + artH + 32, 460, "center")
+      else
+        -- Respaldo sin ilustracion: tarjeta de texto
+        local cardW = 460
+        local cardH = 68
+        local cardX = math.floor(width / 2 - cardW / 2)
+        love.graphics.setColor(0.04, 0.08, 0.07, 0.92 * alpha)
+        love.graphics.rectangle("fill", cardX, bannerY - 14, cardW, cardH, 14, 14)
+        love.graphics.setColor(bCol[1], bCol[2], bCol[3], alpha)
+        love.graphics.rectangle("line", cardX, bannerY - 14, cardW, cardH, 14, 14)
+        love.graphics.setFont(game.fonts.hero or game.fonts.title)
+        love.graphics.setColor(bCol[1], bCol[2], bCol[3], alpha)
+        love.graphics.printf("¡" .. bData.name .. "!", cardX, bannerY - 6, cardW, "center")
+        love.graphics.setFont(game.fonts.button)
+        love.graphics.setColor(0.95, 0.96, 0.92, alpha)
+        love.graphics.printf(bData.subtitle, cardX, bannerY + 28, cardW, "center")
       end
-
-      local textLeft = portraitImg and (cardX + 80) or cardX
-      local textW = portraitImg and (cardW - 90) or cardW
-      love.graphics.setFont(game.fonts.hero or game.fonts.title)
-      love.graphics.setColor(bCol[1], bCol[2], bCol[3], alpha)
-      love.graphics.printf("¡" .. bData.name .. "!", textLeft, bannerY - 6, textW, "center")
-
-      love.graphics.setFont(game.fonts.button)
-      love.graphics.setColor(0.95, 0.96, 0.92, alpha)
-      love.graphics.printf(bData.subtitle, textLeft, bannerY + 28, textW, "center")
-
-      love.graphics.setFont(game.fonts.small)
-      love.graphics.setColor(0.85, 0.90, 0.88, alpha * 0.9)
-      love.graphics.printf("\"" .. bData.lore .. "\"", textLeft, bannerY + 50, textW, "center")
     else
       love.graphics.setColor(0.04, 0.08, 0.07, 0.88 * alpha)
       love.graphics.rectangle("fill", width / 2 - 210, bannerY - 14, 420, 68, 12, 12)
@@ -3575,21 +3613,80 @@ end
 
 local function drawGameOver()
   local width, height = love.graphics.getDimensions()
-  love.graphics.setColor(0, 0, 0, 0.62)
+  love.graphics.setColor(0, 0, 0, 0.74)
   love.graphics.rectangle("fill", 0, 0, width, height)
-  love.graphics.setColor(0.08, 0.12, 0.14, 0.96)
-  love.graphics.rectangle("fill", width / 2 - 180, height / 2 - 105, 360, 210, 10, 10)
+
+  local bData = game.lastBossData
+  local artImg = bData and game.bossAssets and game.bossAssets[bData.assetKey]
+  local bCol = (bData and bData.color) or { 0.95, 0.35, 0.38 }
+
+  local panelW = 388
+  local panelH = artImg and 372 or 232
+  local panelX = width / 2 - panelW / 2
+  local panelY = height / 2 - panelH / 2
+
+  -- Panel con borde en el color del jefe
+  love.graphics.setColor(0.05, 0.07, 0.09, 0.97)
+  love.graphics.rectangle("fill", panelX, panelY, panelW, panelH, 12, 12)
+  love.graphics.setColor(bCol[1], bCol[2], bCol[3], 0.55)
+  love.graphics.setLineWidth(2)
+  love.graphics.rectangle("line", panelX, panelY, panelW, panelH, 12, 12)
+  love.graphics.setLineWidth(1)
+
+  local cursorY = panelY + 22
+
+  -- Ilustracion del jefe que te derroto
+  if artImg then
+    local artW = 224
+    local artH = artW * (artImg:getHeight() / artImg:getWidth())
+    local artX = width / 2 - artW / 2
+    love.graphics.setBlendMode("add")
+    love.graphics.setColor(bCol[1], bCol[2], bCol[3], 0.15)
+    love.graphics.rectangle("fill", artX - 12, cursorY - 12, artW + 24, artH + 24, 12, 12)
+    love.graphics.setBlendMode("alpha")
+    love.graphics.setColor(1, 1, 1, 1)
+    love.graphics.draw(artImg, artX, cursorY, 0, artW / artImg:getWidth(), artH / artImg:getHeight())
+    love.graphics.setLineWidth(2)
+    love.graphics.setColor(bCol[1], bCol[2], bCol[3], 0.9)
+    love.graphics.rectangle("line", artX - 4, cursorY - 4, artW + 8, artH + 8, 8, 8)
+    love.graphics.setLineWidth(1)
+    cursorY = cursorY + artH + 18
+  end
+
+  -- Titulo
   love.graphics.setFont(game.fonts.title)
-  love.graphics.setColor(0.95, 0.96, 0.94)
-  love.graphics.printf("Fin de la partida", width / 2 - 160, height / 2 - 65, 320, "center")
+  love.graphics.setColor(0.98, 0.42, 0.42)
+  love.graphics.printf("FIN DE LA PARTIDA", panelX, cursorY, panelW, "center")
+  cursorY = cursorY + 38
+
+  -- Causa de la derrota
   love.graphics.setFont(game.fonts.body)
-  love.graphics.setColor(0.8, 0.84, 0.84)
-  love.graphics.printf("El miedo te venció.", width / 2 - 160, height / 2 - 24, 320, "center")
+  love.graphics.setColor(0.82, 0.86, 0.86)
+  if bData then
+    love.graphics.printf("Sucumbiste ante " .. bData.name, panelX + 12, cursorY, panelW - 24, "center")
+  else
+    love.graphics.printf("El miedo te venció.", panelX, cursorY, panelW, "center")
+  end
+  cursorY = cursorY + 28
+
+  -- Estadisticas de la partida
+  local secs = math.floor(game.elapsed or 0)
+  local tStr = string.format("%02d:%02d", math.floor(secs / 60), secs % 60)
+  love.graphics.setFont(game.fonts.small)
+  love.graphics.setColor(0.70, 0.80, 0.80)
+  love.graphics.printf("Oleada " .. (game.wave or 1) .. "    ·    Tiempo " .. tStr, panelX, cursorY, panelW, "center")
+  cursorY = cursorY + 30
+
+  -- Boton de reinicio
+  local btnW, btnH = 240, 46
+  local btnX = width / 2 - btnW / 2
   love.graphics.setColor(0.2, 0.43, 0.28)
-  love.graphics.rectangle("fill", width / 2 - 120, height / 2 + 22, 240, 48, 8, 8)
+  love.graphics.rectangle("fill", btnX, cursorY, btnW, btnH, 8, 8)
+  love.graphics.setColor(0.48, 0.89, 0.60, 0.7)
+  love.graphics.rectangle("line", btnX, cursorY, btnW, btnH, 8, 8)
   love.graphics.setFont(game.fonts.button)
   love.graphics.setColor(0.96, 0.97, 0.95)
-  love.graphics.printf("Volver a jugar  [R]", width / 2 - 120, height / 2 + 37, 240, "center")
+  love.graphics.printf("Volver a jugar  [R]", btnX, cursorY + 14, btnW, "center")
 end
 
 local function upgradeCardRect(index)
@@ -3820,9 +3917,15 @@ function love.load()
     local cardPath = "assets/bosses/" .. name .. ".png"
     local facePath = "assets/bosses/" .. name .. "_face.png"
     local ok1, img1 = pcall(love.graphics.newImage, cardPath)
-    if ok1 and img1 then game.bossAssets[name] = img1 end
+    if ok1 and img1 then
+      img1:setFilter("linear", "linear") -- se escala a tamanos no enteros en la UI
+      game.bossAssets[name] = img1
+    end
     local ok2, img2 = pcall(love.graphics.newImage, facePath)
-    if ok2 and img2 then game.bossAssets[name .. "_face"] = img2 end
+    if ok2 and img2 then
+      img2:setFilter("linear", "linear")
+      game.bossAssets[name .. "_face"] = img2
+    end
   end
 end
 
