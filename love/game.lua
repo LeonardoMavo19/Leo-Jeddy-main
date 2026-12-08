@@ -548,6 +548,34 @@ local function spawnBoss()
   })
 end
 
+-- Estirpes de monstruos: cada una con su paleta para romper la monotonia de la horda
+local ENEMY_VARIANTS = {
+  { -- 1. Carmesi (pesadilla roja)
+    aura = { 0.35, 0.05, 0.12 }, bodyDark = { 0.26, 0.10, 0.15 }, body = { 0.48, 0.16, 0.22 },
+    rim = { 0.95, 0.55, 0.55 }, spine = { 0.18, 0.06, 0.10 }, belly = { 0.80, 0.15, 0.28 },
+    headDark = { 0.32, 0.10, 0.16 }, head = { 0.55, 0.18, 0.24 }, horn = { 0.14, 0.04, 0.08 },
+    hornEdge = { 0.70, 0.20, 0.30 }, eyeGlow = { 1.0, 0.65, 0.10 }, eye = { 1.0, 0.85, 0.15 }, eyeInner = { 0.60, 0.05, 0.05 },
+  },
+  { -- 2. Sombra (espectro violeta, ojos cian)
+    aura = { 0.20, 0.10, 0.35 }, bodyDark = { 0.14, 0.10, 0.24 }, body = { 0.26, 0.18, 0.42 },
+    rim = { 0.65, 0.70, 1.0 }, spine = { 0.10, 0.07, 0.18 }, belly = { 0.45, 0.55, 1.0 },
+    headDark = { 0.16, 0.12, 0.28 }, head = { 0.30, 0.22, 0.48 }, horn = { 0.08, 0.06, 0.14 },
+    hornEdge = { 0.45, 0.40, 0.70 }, eyeGlow = { 0.30, 0.75, 1.0 }, eye = { 0.55, 0.95, 1.0 }, eyeInner = { 0.10, 0.25, 0.55 },
+  },
+  { -- 3. Ponzona (duende toxico verde, ojos amarillos)
+    aura = { 0.12, 0.30, 0.10 }, bodyDark = { 0.10, 0.20, 0.08 }, body = { 0.20, 0.38, 0.14 },
+    rim = { 0.70, 1.0, 0.55 }, spine = { 0.07, 0.14, 0.05 }, belly = { 0.60, 1.0, 0.25 },
+    headDark = { 0.12, 0.24, 0.10 }, head = { 0.24, 0.44, 0.18 }, horn = { 0.06, 0.10, 0.04 },
+    hornEdge = { 0.45, 0.70, 0.25 }, eyeGlow = { 0.70, 1.0, 0.20 }, eye = { 0.90, 1.0, 0.40 }, eyeInner = { 0.25, 0.45, 0.05 },
+  },
+  { -- 4. Ceniza (aparecido palido, ojos naranja brasa)
+    aura = { 0.30, 0.28, 0.26 }, bodyDark = { 0.20, 0.19, 0.20 }, body = { 0.40, 0.38, 0.38 },
+    rim = { 1.0, 0.98, 0.92 }, spine = { 0.14, 0.13, 0.14 }, belly = { 1.0, 0.55, 0.20 },
+    headDark = { 0.24, 0.23, 0.23 }, head = { 0.48, 0.46, 0.45 }, horn = { 0.12, 0.11, 0.11 },
+    hornEdge = { 0.65, 0.62, 0.60 }, eyeGlow = { 1.0, 0.50, 0.10 }, eye = { 1.0, 0.75, 0.25 }, eyeInner = { 0.55, 0.15, 0.02 },
+  },
+}
+
 local function spawnEnemy()
   if game.enemiesSpawned >= game.enemiesTotal then return end
   local isBossWave = (game.wave % 5 == 0)
@@ -561,18 +589,22 @@ local function spawnEnemy()
   local edge = love.math.random(1, 4)
   local x = edge == 1 and 0 or (edge == 2 and game.worldWidth or love.math.random() * game.worldWidth)
   local y = edge == 3 and 0 or (edge == 4 and game.worldHeight or love.math.random() * game.worldHeight)
+  -- Carmesi domina pronto; las otras estirpes aparecen para dar variedad
+  local variant = (love.math.random() < 0.45) and 1 or love.math.random(2, #ENEMY_VARIANTS)
   table.insert(game.enemies, {
     isBoss = false,
     x = x,
     y = y,
     width = 19,
     height = 25,
-    scale = 0.72,
+    scale = 0.72 * (0.9 + love.math.random() * 0.3), -- ligera variacion de tamano
     speed = 52 + math.min(26, game.wave * 2),
     hp = 1,
     maxHp = 1,
     shootTimer = math.max(1.3, 2.8 - game.wave * 0.08),
     hitFlash = 0,
+    variant = variant,
+    palette = ENEMY_VARIANTS[variant],
   })
   game.enemiesSpawned = game.enemiesSpawned + 1
 end
@@ -1758,6 +1790,18 @@ local function drawPlayer(player)
   love.graphics.setColor(0.04, 0.10, 0.06, 0.30)
   love.graphics.ellipse("fill", 0, -1, 20, 6.5)
 
+  -- Si hay sprite pixel-art del niño, se dibuja y se omite el personaje por formas
+  if game.playerSprite then
+    local img = game.playerSprite
+    local iw, ih = img:getWidth(), img:getHeight()
+    local spr = 1.72
+    local flip = (facingX < -0.15) and -1 or 1
+    love.graphics.setColor(1, 1, 1, 1)
+    love.graphics.draw(img, 0, -bodyBob, 0, flip * spr, spr, iw / 2, ih)
+    love.graphics.pop()
+    return
+  end
+
   -- 2. Piernas y Botas animadas (zancada alterna)
   local leftLegY = -legSwing
   local rightLegY = legSwing
@@ -1987,6 +2031,30 @@ local function drawVenezuelanBoss(enemy)
   love.graphics.push()
   love.graphics.scale(lookDir, 1)
 
+  -- === Presencia de JEFE (comun a los 6): resplandor, halo y sello ancestral ===
+  do
+    local bcol = enemy.color or { 0.9, 0.4, 0.4 }
+    local auraP = 1.0 + math.sin(t * 2.2) * 0.08
+    -- Charco de luz en el suelo y halo tras el cuerpo (luminoso/aditivo)
+    love.graphics.setBlendMode("add")
+    love.graphics.setColor(bcol[1], bcol[2], bcol[3], 0.11)
+    love.graphics.ellipse("fill", 0, 0, 40 * auraP, 14 * auraP)
+    love.graphics.setColor(bcol[1], bcol[2], bcol[3], 0.07)
+    love.graphics.ellipse("fill", 0, -30, 26, 36)
+    love.graphics.setBlendMode("alpha")
+    -- Sello ancestral giratorio achatado bajo el jefe
+    love.graphics.setColor(bcol[1], bcol[2], bcol[3], 0.30)
+    love.graphics.setLineWidth(1.5)
+    love.graphics.ellipse("line", 0, 0, 34, 11)
+    love.graphics.ellipse("line", 0, 0, 27, 9)
+    love.graphics.setLineWidth(1)
+    local rot = t * 0.5
+    for ri = 0, 7 do
+      local a = rot + ri * (math.pi / 4)
+      love.graphics.circle("fill", math.cos(a) * 30.5, math.sin(a) * 10, 1.5)
+    end
+  end
+
   if id == "el_silbon" then
     -- =========================================================================
     -- 1. EL SILBÓN (El silbador errante de los llanos con su saco de huesos)
@@ -2169,10 +2237,12 @@ local function drawVenezuelanBoss(enemy)
 
     -- Gran aura gélida azulada pulsante
     local auraPulse = 1.0 + math.sin(t * 2.8) * 0.12
-    love.graphics.setColor(0.30, 0.80, 1.0, 0.18 * auraPulse)
+    love.graphics.setBlendMode("add")
+    love.graphics.setColor(0.25, 0.70, 1.0, 0.16 * auraPulse)
     love.graphics.ellipse("fill", 0, -24, 30 * auraPulse, 38 * auraPulse)
-    love.graphics.setColor(0.50, 0.90, 1.0, 0.10 * auraPulse)
+    love.graphics.setColor(0.45, 0.85, 1.0, 0.10 * auraPulse)
     love.graphics.ellipse("fill", 0, -24, 42 * auraPulse, 50 * auraPulse)
+    love.graphics.setBlendMode("alpha")
 
     -- Vestido de novia largo con múltiples pliegues de seda ondeando al viento
     -- Capa trasera oscura
@@ -2240,10 +2310,12 @@ local function drawVenezuelanBoss(enemy)
     -- Aura ardiente de furia si esta embistiendo
     if isCharging then
       local chargePulse = 1.0 + math.sin(t * 8) * 0.18
-      love.graphics.setColor(1.0, 0.25, 0.10, 0.35)
+      love.graphics.setBlendMode("add")
+      love.graphics.setColor(1.0, 0.30, 0.10, 0.32)
       love.graphics.ellipse("fill", 0, -26, 38 * chargePulse, 46 * chargePulse)
-      love.graphics.setColor(1.0, 0.65, 0.20, 0.22)
+      love.graphics.setColor(1.0, 0.65, 0.20, 0.20)
       love.graphics.ellipse("fill", 0, -26, 48 * chargePulse, 56 * chargePulse)
+      love.graphics.setBlendMode("alpha")
     end
 
     -- Patas digitigradas musculosas con pezunas hendidas pesadas
@@ -2507,9 +2579,13 @@ local function drawVenezuelanBoss(enemy)
 
     -- Llama dorada viva titilante del cirio
     local flameFlicker = math.sin(t * 9) * 1.2
-    -- Halo cálido envolvente de luz de vela
-    love.graphics.setColor(1.0, 0.85, 0.25, 0.26)
-    love.graphics.circle("fill", 7, -38, 16)
+    -- Halo cálido envolvente de luz de vela (luminoso/aditivo)
+    love.graphics.setBlendMode("add")
+    love.graphics.setColor(1.0, 0.80, 0.30, 0.30)
+    love.graphics.circle("fill", 7, -38, 20)
+    love.graphics.setColor(1.0, 0.88, 0.40, 0.22)
+    love.graphics.circle("fill", 7, -38, 12)
+    love.graphics.setBlendMode("alpha")
     love.graphics.setColor(1.0, 0.88, 0.30)
     love.graphics.polygon("fill", 4.5, -33, 9.5, -33, 7 + flameFlicker, -44)
     love.graphics.setColor(1.0, 0.98, 0.70)
@@ -2572,9 +2648,11 @@ local function drawVenezuelanBoss(enemy)
     love.graphics.setColor(1.0, 0.85, 0.25)
     love.graphics.rectangle("line", 2, -47.5, 4, 4) -- Hebilla dorada
 
-    -- Orbe de energía arcana mágica en la mano libre
-    love.graphics.setColor(0.85, 0.35, 1.0, 0.35)
-    love.graphics.circle("fill", 16, -26, 6)
+    -- Orbe de energía arcana mágica en la mano libre (luminoso/aditivo)
+    love.graphics.setBlendMode("add")
+    love.graphics.setColor(0.70, 0.30, 1.0, 0.40)
+    love.graphics.circle("fill", 16, -26, 9)
+    love.graphics.setBlendMode("alpha")
     love.graphics.setColor(0.95, 0.60, 1.0, 0.95)
     love.graphics.circle("fill", 16, -26, 3)
 
@@ -2627,6 +2705,7 @@ local function drawEnemy(enemy)
   local x, y = enemy.x, enemy.y
   local s = enemy.scale or 0.72
   local t = (game.elapsed or 0) * 6
+  local p = enemy.palette or ENEMY_VARIANTS[1]
   love.graphics.push()
   love.graphics.translate(x, y)
   love.graphics.scale(s, s)
@@ -2636,20 +2715,17 @@ local function drawEnemy(enemy)
   local clawSwing = math.sin(phase) * 3.5
   local monsterBob = math.abs(math.sin(phase)) * 1.3
 
-  -- 1. Sombra / aura oscura pulsante
+  -- 1. Sombra de contacto + aura pulsante en el color de la estirpe
   local pulse = 1 + math.sin(t) * 0.08
-  love.graphics.setColor(0.12, 0.02, 0.06, 0.5)
+  love.graphics.setColor(0.03, 0.02, 0.04, 0.5)
   love.graphics.ellipse("fill", 0, -1, 16 * pulse, 6 * pulse)
-  love.graphics.setColor(0.35, 0.05, 0.12, 0.25)
+  love.graphics.setColor(p.aura[1], p.aura[2], p.aura[3], 0.22)
   love.graphics.ellipse("fill", 0, -1, 22 * pulse, 8 * pulse)
 
   -- 2. Garras inferiores animadas (pasos de monstruo)
-  local clawPaint = { 0.15, 0.04, 0.08 }
-  love.graphics.setColor(clawPaint[1], clawPaint[2], clawPaint[3])
-  -- Pata izquierda (animada con clawSwing)
+  love.graphics.setColor(p.bodyDark[1], p.bodyDark[2], p.bodyDark[3])
   love.graphics.polygon("fill", -10, -6 - clawSwing, -13, -1 - clawSwing, -7, -4 - clawSwing)
   love.graphics.polygon("fill", -4, -4 - clawSwing * 0.5, -5, 0 - clawSwing * 0.5, -2, -3 - clawSwing * 0.5)
-  -- Pata derecha (animada opuesta con +clawSwing)
   love.graphics.polygon("fill", 10, -6 + clawSwing, 13, -1 + clawSwing, 7, -4 + clawSwing)
   love.graphics.polygon("fill", 4, -4 + clawSwing * 0.5, 5, 0 + clawSwing * 0.5, 2, -3 + clawSwing * 0.5)
 
@@ -2658,20 +2734,22 @@ local function drawEnemy(enemy)
   love.graphics.translate(0, -monsterBob)
 
   -- 3. Espinas en la espalda y hombros
-  love.graphics.setColor(0.18, 0.06, 0.10)
+  love.graphics.setColor(p.spine[1], p.spine[2], p.spine[3])
   love.graphics.polygon("fill", -13, -22, -18, -26, -11, -16)
   love.graphics.polygon("fill", 13, -22, 18, -26, 11, -16)
   love.graphics.polygon("fill", -12, -14, -17, -17, -10, -9)
   love.graphics.polygon("fill", 12, -14, 17, -17, 10, -9)
 
-  -- 4. Cuerpo de pesadilla con textura
-  love.graphics.setColor(0.26, 0.10, 0.15)
+  -- 4. Cuerpo con sombreado y luz de borde para separarlo del fondo
+  love.graphics.setColor(p.bodyDark[1], p.bodyDark[2], p.bodyDark[3])
   love.graphics.ellipse("fill", 0, -16, 15, 18)
-  love.graphics.setColor(0.48, 0.16, 0.22)
+  love.graphics.setColor(p.body[1], p.body[2], p.body[3])
   love.graphics.ellipse("fill", 0, -16, 13, 16)
+  love.graphics.setColor(p.rim[1], p.rim[2], p.rim[3], 0.32)
+  love.graphics.ellipse("fill", -3.5, -24, 6, 3.5) -- brillo superior del cuerpo
 
-  -- Vientre / grietas de energía oscura
-  love.graphics.setColor(0.80, 0.15, 0.28, 0.65 + math.sin(t * 1.5) * 0.25)
+  -- Vientre / grietas de energía
+  love.graphics.setColor(p.belly[1], p.belly[2], p.belly[3], 0.65 + math.sin(t * 1.5) * 0.25)
   love.graphics.line(-4, -18, 0, -14, 3, -19)
   love.graphics.line(-2, -12, 1, -9, 4, -13)
   love.graphics.circle("fill", 0, -14, 2)
@@ -2681,21 +2759,23 @@ local function drawEnemy(enemy)
   local mLookX = mFacingX < -0.15 and -1.8 or (mFacingX > 0.15 and 1.8 or 0)
 
   -- 5. Cabeza monstruosa
-  love.graphics.setColor(0.32, 0.10, 0.16)
+  love.graphics.setColor(p.headDark[1], p.headDark[2], p.headDark[3])
   love.graphics.circle("fill", mLookX * 0.3, -23, 12)
-  love.graphics.setColor(0.55, 0.18, 0.24)
+  love.graphics.setColor(p.head[1], p.head[2], p.head[3])
   love.graphics.circle("fill", mLookX * 0.3, -23, 10.5)
+  love.graphics.setColor(p.rim[1], p.rim[2], p.rim[3], 0.30)
+  love.graphics.ellipse("fill", mLookX * 0.3 - 3, -28, 4.5, 2.4) -- brillo superior de la cabeza
 
   -- Cuernos espectrales curvados
-  love.graphics.setColor(0.14, 0.04, 0.08)
+  love.graphics.setColor(p.horn[1], p.horn[2], p.horn[3])
   love.graphics.polygon("fill", -8 + mLookX * 0.3, -27, -14 + mLookX * 0.5, -36, -3 + mLookX * 0.3, -29)
   love.graphics.polygon("fill", 8 + mLookX * 0.3, -27, 14 + mLookX * 0.5, -36, 3 + mLookX * 0.3, -29)
-  love.graphics.setColor(0.70, 0.20, 0.30)
+  love.graphics.setColor(p.hornEdge[1], p.hornEdge[2], p.hornEdge[3])
   love.graphics.line(-8 + mLookX * 0.3, -27, -14 + mLookX * 0.5, -36)
   love.graphics.line(8 + mLookX * 0.3, -27, 14 + mLookX * 0.5, -36)
 
   -- Boca oscura y colmillos
-  love.graphics.setColor(0.08, 0.02, 0.04)
+  love.graphics.setColor(0.06, 0.02, 0.05)
   love.graphics.polygon("fill", -7 + mLookX * 0.4, -17, 7 + mLookX * 0.4, -17, 5 + mLookX * 0.4, -12, -5 + mLookX * 0.4, -12)
 
   love.graphics.setColor(0.96, 0.94, 0.88)
@@ -2706,27 +2786,19 @@ local function drawEnemy(enemy)
   love.graphics.polygon("fill", -4 + mLookX * 0.4, -12, -2 + mLookX * 0.4, -12, -3 + mLookX * 0.4, -15)
   love.graphics.polygon("fill", 1 + mLookX * 0.4, -12, 3 + mLookX * 0.4, -12, 2 + mLookX * 0.4, -15)
 
-  -- Ojos incandescentes de fuego orientados al jugador
-  love.graphics.setColor(1.0, 0.65, 0.10, 0.45)
+  -- Ojos incandescentes orientados al jugador
+  love.graphics.setColor(p.eyeGlow[1], p.eyeGlow[2], p.eyeGlow[3], 0.45)
   love.graphics.circle("fill", -4.5 + mLookX, -24, 4)
   love.graphics.circle("fill", 4.5 + mLookX, -24, 4)
-  love.graphics.setColor(1.0, 0.85, 0.15)
+  love.graphics.setColor(p.eye[1], p.eye[2], p.eye[3])
   love.graphics.ellipse("fill", -4.5 + mLookX, -24, 2.5, 3)
   love.graphics.ellipse("fill", 4.5 + mLookX, -24, 2.5, 3)
-  love.graphics.setColor(0.60, 0.05, 0.05)
+  love.graphics.setColor(p.eyeInner[1], p.eyeInner[2], p.eyeInner[3])
   love.graphics.ellipse("fill", -4.5 + mLookX, -24, 0.9, 2.5)
   love.graphics.ellipse("fill", 4.5 + mLookX, -24, 0.9, 2.5)
   love.graphics.setColor(1, 1, 1, 0.9)
   love.graphics.circle("fill", -5 + mLookX, -25, 0.7)
   love.graphics.circle("fill", 4 + mLookX, -25, 0.7)
-
-  -- Si es Boss, corona de cuernos espectrales y resplandor
-  if enemy.isBoss then
-    love.graphics.setColor(1.0, 0.20, 0.25, 0.75 + math.sin(t * 4) * 0.2)
-    love.graphics.polygon("fill", -16, -34, -22, -48, -10, -38)
-    love.graphics.polygon("fill", 16, -34, 22, -48, 10, -38)
-    love.graphics.polygon("fill", -4, -36, 0, -50, 4, -36)
-  end
 
   -- Flash blanco al recibir daño
   if enemy.hitFlash and enemy.hitFlash > 0 then
@@ -3910,6 +3982,11 @@ function love.load()
     small = love.graphics.newFont(13),
     badge = love.graphics.newFont(11),
   }
+
+  -- Sprite pixel-art del jugador (si existe)
+  game.playerSprite = nil
+  local okp, imgp = pcall(love.graphics.newImage, "assets/player/boy_front.png")
+  if okp and imgp then game.playerSprite = imgp end
 
   game.bossAssets = {}
   local bossNames = { "el_silbon", "la_llorona", "el_cabron", "duendes", "las_animas", "brujas" }
