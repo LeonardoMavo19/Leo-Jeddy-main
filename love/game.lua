@@ -2739,6 +2739,24 @@ local function drawEnemy(enemy)
   love.graphics.setColor(p.aura[1], p.aura[2], p.aura[3], 0.22)
   love.graphics.ellipse("fill", 0, -1, 22 * pulse, 8 * pulse)
 
+  -- Sprite pixel-art animado de la estirpe (si existe); si no, respaldo por formas
+  if game.enemySprites and enemy.variant and game.enemySprites[enemy.variant] then
+    local set = game.enemySprites[enemy.variant]
+    local fi = (math.floor((enemy.walkTimer or 0) * 0.7) % #set) + 1
+    local img = set[fi]
+    local iw, ih = img:getWidth(), img:getHeight()
+    local espr = 1.2
+    local flip = ((enemy.facingX or 0) < -0.15) and -1 or 1
+    love.graphics.setColor(1, 1, 1, 1)
+    love.graphics.draw(img, 0, 0, 0, flip * espr, espr, iw / 2, ih - 2)
+    if enemy.hitFlash and enemy.hitFlash > 0 then
+      love.graphics.setColor(1, 1, 1, 0.55)
+      love.graphics.circle("fill", 0, -20, 15)
+    end
+    love.graphics.pop()
+    return
+  end
+
   -- 2. Garras inferiores animadas (pasos de monstruo)
   love.graphics.setColor(p.bodyDark[1], p.bodyDark[2], p.bodyDark[3])
   love.graphics.polygon("fill", -10, -6 - clawSwing, -13, -1 - clawSwing, -7, -4 - clawSwing)
@@ -4015,6 +4033,21 @@ function love.load()
     for i = 1, 6 do sp.walk[i] = L("assets/player/boy_walk" .. i .. ".png") end
     for i = 1, 4 do sp.throw[i] = L("assets/player/boy_throw" .. i .. ".png") end
     if okAll then game.playerSprites = sp end
+  end
+
+  -- Sprites pixel-art de las estirpes de monstruos (4 variantes x 4 cuadros)
+  game.enemySprites = nil
+  do
+    local okAll, sets = true, {}
+    for v = 1, 4 do
+      local frames = {}
+      for f = 1, 4 do
+        local ok, im = pcall(love.graphics.newImage, "assets/enemies/enemy" .. v .. "_" .. f .. ".png")
+        if ok and im then frames[f] = im else okAll = false end
+      end
+      sets[v] = frames
+    end
+    if okAll then game.enemySprites = sets end
   end
 
   game.bossAssets = {}
