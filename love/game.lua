@@ -1320,11 +1320,14 @@ local function updateGame(dt)
 
   -- Tick continuo del cooldown de disparo (NUNCA SE RESETEA AL SOLTAR EL RATON)
   game.stoneCooldown = math.max(0, (game.stoneCooldown or 0) - dt)
+  player.throwTimer = math.max(0, (player.throwTimer or 0) - dt)
 
   if length(game.aimInput.x, game.aimInput.y) > 0 then
     if game.stoneCooldown <= 0 then
       if (player.stones or 0) > 0 then
         player.stones = player.stones - 1
+        player.throwTimer = 0.2 -- pose de lanzamiento
+        player.aimFacingX = game.aimInput.x
         local count = player.projectileCount or 1
         local speed = player.stoneSpeed or 390
         local baseVx = game.aimInput.x * speed
@@ -1790,12 +1793,23 @@ local function drawPlayer(player)
   love.graphics.setColor(0.04, 0.10, 0.06, 0.30)
   love.graphics.ellipse("fill", 0, -1, 20, 6.5)
 
-  -- Si hay sprite pixel-art del niño, se dibuja y se omite el personaje por formas
-  if game.playerSprite then
-    local img = game.playerSprite
+  -- Si hay sprites pixel-art del niño, se animan y se omite el personaje por formas
+  if game.playerSprites then
+    local sp = game.playerSprites
+    local img, flipRef
+    if (player.throwTimer or 0) > 0 then
+      img = sp.throw
+      flipRef = (player.aimFacingX ~= 0 and player.aimFacingX) or facingX
+    elseif player.isMoving then
+      img = (math.sin(player.walkTimer or 0) >= 0) and sp.walk1 or sp.walk2
+      flipRef = facingX
+    else
+      img = sp.front
+      flipRef = facingX
+    end
     local iw, ih = img:getWidth(), img:getHeight()
     local spr = 1.72
-    local flip = (facingX < -0.15) and -1 or 1
+    local flip = ((flipRef or 0) < -0.15) and -1 or 1
     love.graphics.setColor(1, 1, 1, 1)
     love.graphics.draw(img, 0, -bodyBob, 0, flip * spr, spr, iw / 2, ih)
     love.graphics.pop()
@@ -3983,10 +3997,17 @@ function love.load()
     badge = love.graphics.newFont(11),
   }
 
-  -- Sprite pixel-art del jugador (si existe)
-  game.playerSprite = nil
-  local okp, imgp = pcall(love.graphics.newImage, "assets/player/boy_front.png")
-  if okp and imgp then game.playerSprite = imgp end
+  -- Sprites pixel-art del jugador: idle, caminar x2 y lanzar (si existen)
+  game.playerSprites = nil
+  do
+    local files = { front = "boy_front", walk1 = "boy_walk1", walk2 = "boy_walk2", throw = "boy_throw" }
+    local sprites, okAll = {}, true
+    for key, file in pairs(files) do
+      local ok, im = pcall(love.graphics.newImage, "assets/player/" .. file .. ".png")
+      if ok and im then sprites[key] = im else okAll = false end
+    end
+    if okAll then game.playerSprites = sprites end
+  end
 
   game.bossAssets = {}
   local bossNames = { "el_silbon", "la_llorona", "el_cabron", "duendes", "las_animas", "brujas" }
