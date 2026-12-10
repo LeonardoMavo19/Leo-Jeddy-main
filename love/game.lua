@@ -4280,6 +4280,145 @@ local function drawUpgradeIcon(id, cx, cy, col)
     love.graphics.polygon("fill", cx, cy - 12, cx + 3, cy - 3, cx + 12, cy, cx + 3, cy + 3, cx, cy + 12, cx - 3, cy + 3, cx - 12, cy, cx - 3, cy - 3)
     love.graphics.setColor(1, 1, 1, 0.9)
     love.graphics.circle("fill", cx, cy, 3)
+  elseif id == "morral_ampliado" then
+    -- Morral de municiones
+    love.graphics.setColor(col[1], col[2], col[3])
+    love.graphics.polygon("fill", cx - 9, cy - 3, cx + 9, cy - 3, cx + 11, cy + 10, cx - 11, cy + 10)
+    love.graphics.setColor(col[1] * 1.3, col[2] * 1.3, col[3] * 1.3)
+    love.graphics.rectangle("fill", cx - 6, cy - 9, 12, 5, 2, 2)
+    love.graphics.setColor(0.3, 0.24, 0.14)
+    love.graphics.line(cx - 7, cy - 3, cx + 7, cy - 3)
+    love.graphics.setColor(0.95, 0.88, 0.68)
+    love.graphics.circle("fill", cx - 3, cy + 3, 2)
+    love.graphics.circle("fill", cx + 3, cy + 4, 2)
+    love.graphics.circle("fill", cx, cy + 7, 1.6)
+  elseif id == "recarga_veloz" then
+    -- Flecha de recarga circular
+    love.graphics.setColor(col[1], col[2], col[3])
+    love.graphics.setLineWidth(2.6)
+    love.graphics.arc("line", "open", cx, cy, 9, -2.2, 2.0)
+    love.graphics.setLineWidth(1)
+    love.graphics.polygon("fill", cx + 10, cy - 7, cx + 11, cy + 1, cx + 3, cy - 3)
+  elseif id == "roca_afilada" then
+    -- Esquirla afilada
+    love.graphics.setColor(col[1], col[2], col[3])
+    love.graphics.polygon("fill", cx, cy - 12, cx + 8, cy + 2, cx + 3, cy + 11, cx - 5, cy + 9, cx - 8, cy - 1)
+    love.graphics.setColor(1, 1, 1, 0.4)
+    love.graphics.line(cx, cy - 12, cx - 2, cy + 3)
+    love.graphics.line(cx, cy - 12, cx + 5, cy + 4)
+  elseif id == "sprint_emergencia" then
+    -- Rayo de impulso
+    love.graphics.setColor(col[1], col[2], col[3])
+    love.graphics.polygon("fill", cx + 2, cy - 12, cx - 7, cy + 2, cx - 1, cy + 2, cx - 3, cy + 12, cx + 8, cy - 3, cx + 1, cy - 3)
+  elseif id == "oracion_abuela" then
+    -- Cruz con halo
+    love.graphics.setColor(col[1], col[2], col[3], 0.3)
+    love.graphics.circle("fill", cx, cy - 1, 11)
+    love.graphics.setColor(col[1], col[2], col[3])
+    love.graphics.rectangle("fill", cx - 2, cy - 11, 4, 20, 1, 1)
+    love.graphics.rectangle("fill", cx - 7, cy - 5, 14, 4, 1, 1)
+    love.graphics.setColor(1, 1, 1, 0.8)
+    love.graphics.circle("fill", cx, cy - 3, 1.6)
+  elseif id == "candil_luciernagas" then
+    -- Candil con luciérnagas
+    love.graphics.setColor(col[1], col[2], col[3], 0.28)
+    love.graphics.circle("fill", cx, cy, 13)
+    love.graphics.setColor(0.5, 0.42, 0.22)
+    love.graphics.arc("line", "open", cx, cy - 10, 4, math.pi, 2 * math.pi)
+    love.graphics.setColor(col[1] * 0.6, col[2] * 0.6, col[3] * 0.6)
+    love.graphics.rectangle("fill", cx - 6, cy - 8, 12, 17, 2, 2)
+    love.graphics.setColor(1.0, 0.95, 0.65)
+    love.graphics.circle("fill", cx, cy + 1, 4)
+    love.graphics.setColor(1, 1, 0.8, 0.9)
+    love.graphics.circle("fill", cx - 9, cy - 5, 1.2)
+    love.graphics.circle("fill", cx + 10, cy + 3, 1.2)
+  elseif id == "azabache_protector" then
+    -- Amuleto de ojo (azabache)
+    love.graphics.setColor(col[1], col[2], col[3])
+    love.graphics.ellipse("fill", cx, cy, 12, 8)
+    love.graphics.setColor(0.95, 0.97, 1.0)
+    love.graphics.ellipse("fill", cx, cy, 8, 5.5)
+    love.graphics.setColor(0.20, 0.45, 0.90)
+    love.graphics.circle("fill", cx, cy, 3.6)
+    love.graphics.setColor(0.02, 0.03, 0.05)
+    love.graphics.circle("fill", cx, cy, 1.7)
+  elseif id == "rastreador_piedras" then
+    -- Radar rastreador
+    love.graphics.setColor(col[1], col[2], col[3])
+    love.graphics.setLineWidth(2)
+    for _, r in ipairs({ 5, 9, 13 }) do love.graphics.arc("line", "open", cx, cy + 5, r, math.pi, 2 * math.pi) end
+    love.graphics.setLineWidth(1)
+    love.graphics.circle("fill", cx, cy + 5, 2)
+    love.graphics.setColor(1, 1, 1, 0.9)
+    love.graphics.circle("fill", cx + 5, cy - 3, 1.7)
+  elseif id == "boss_silbon" then
+    -- Espiral de silbido ancestral
+    love.graphics.setLineWidth(2.4)
+    local pts = {}
+    for a = 0.0, 6.2, 0.25 do
+      local r = 1.5 + a * 1.55
+      pts[#pts + 1] = cx + math.cos(a) * r
+      pts[#pts + 1] = cy + math.sin(a) * r
+    end
+    love.graphics.line(pts)
+    love.graphics.setLineWidth(1)
+    love.graphics.setColor(1, 1, 0.85)
+    love.graphics.circle("fill", cx, cy, 2)
+  elseif id == "boss_llorona" then
+    -- Lágrimas de agua con ondas
+    for _, dx in ipairs({ -7, 0, 7 }) do
+      love.graphics.setColor(col[1], col[2], col[3])
+      love.graphics.polygon("fill", cx + dx, cy - 9, cx + dx - 3.2, cy + 1, cx + dx + 3.2, cy + 1)
+      love.graphics.circle("fill", cx + dx, cy + 1, 3.2)
+      love.graphics.setColor(1, 1, 1, 0.75)
+      love.graphics.circle("fill", cx + dx - 1, cy, 1.1)
+    end
+  elseif id == "boss_cabron" then
+    -- Tres zarpazos carmesí
+    love.graphics.setLineWidth(3)
+    for _, o in ipairs({ -8, 0, 8 }) do
+      love.graphics.setColor(col[1], col[2], col[3])
+      love.graphics.line(cx + o - 5, cy - 12, cx + o + 3, cy + 12)
+      love.graphics.setColor(1, 0.9, 0.85, 0.5)
+      love.graphics.line(cx + o - 3, cy - 10, cx + o + 4, cy + 9)
+    end
+    love.graphics.setLineWidth(1)
+  elseif id == "boss_duendes" then
+    -- Pepita/moneda de oro con destello
+    love.graphics.setColor(0.70, 0.52, 0.12)
+    love.graphics.circle("fill", cx, cy, 11)
+    love.graphics.setColor(col[1], col[2], col[3])
+    love.graphics.circle("fill", cx, cy, 9)
+    love.graphics.setColor(1.0, 0.95, 0.60)
+    love.graphics.circle("fill", cx - 2, cy - 2, 4)
+    love.graphics.setColor(1, 1, 1, 0.9)
+    love.graphics.polygon("fill", cx + 5, cy - 9, cx + 6.5, cy - 6, cx + 9, cy - 5, cx + 6.5, cy - 4, cx + 5, cy - 1, cx + 3.5, cy - 4, cx + 1, cy - 5, cx + 3.5, cy - 6)
+  elseif id == "boss_animas" then
+    -- Cirio bendito con llama
+    love.graphics.setColor(0.92, 0.90, 0.82)
+    love.graphics.rectangle("fill", cx - 3, cy - 4, 6, 15, 1, 1)
+    love.graphics.setColor(0.75, 0.73, 0.65)
+    love.graphics.rectangle("fill", cx + 1, cy - 4, 2, 15)
+    love.graphics.setColor(1.0, 0.55, 0.15, 0.4)
+    love.graphics.circle("fill", cx, cy - 8, 7)
+    love.graphics.setColor(1.0, 0.80, 0.25)
+    love.graphics.polygon("fill", cx - 3, cy - 5, cx + 3, cy - 5, cx, cy - 15)
+    love.graphics.setColor(1.0, 1.0, 0.85)
+    love.graphics.polygon("fill", cx - 1.3, cy - 6, cx + 1.3, cy - 6, cx, cy - 11)
+  elseif id == "boss_brujas" then
+    -- Estrellas mágicas teledirigidas con estela
+    local function star(sx, sy, r, cc)
+      love.graphics.setColor(cc[1], cc[2], cc[3])
+      love.graphics.polygon("fill", sx, sy - r, sx + r * 0.3, sy - r * 0.3, sx + r, sy, sx + r * 0.3, sy + r * 0.3,
+        sx, sy + r, sx - r * 0.3, sy + r * 0.3, sx - r, sy, sx - r * 0.3, sy - r * 0.3)
+    end
+    love.graphics.setColor(col[1], col[2], col[3], 0.5)
+    love.graphics.setLineWidth(2)
+    love.graphics.line(cx - 12, cy + 9, cx - 3, cy - 2)
+    love.graphics.line(cx + 2, cy + 11, cx + 8, cy + 3)
+    love.graphics.setLineWidth(1)
+    star(cx - 2, cy - 4, 7, col)
+    star(cx + 8, cy + 4, 5, { 1.0, 0.85, 1.0 })
   else
     love.graphics.circle("fill", cx, cy, 9)
   end
@@ -4324,89 +4463,142 @@ local function drawUpgradeMenu()
   love.graphics.printf(subText, 0, headerY + 44, width, "center")
 
   -- 3. Las 3 Tarjetas de Habilidad
+  local T = love.timer.getTime()
+  local gold = { 1.0, 0.84, 0.30 }
   local options = game.upgradeOptions or {}
   for i = 1, 3 do
     local opt = options[i]
     if opt then
       local cx, cy, cw, ch = upgradeCardRect(i)
       local isHover = isInsideRect(mx, my, cx, cy, cw, ch)
-      local catColor = UPGRADE_COLORS[opt.category] or { 0.48, 0.95, 0.65 }
-
       local isBossCard = opt.isBossSkill
-      if isBossCard then
-        catColor = { 1.0, 0.84, 0.25 }
+      local catColor = isBossCard and (opt.color or gold) or (UPGRADE_COLORS[opt.category] or { 0.48, 0.95, 0.65 })
+
+      -- Elevación al pasar el ratón
+      local oy = cy - (isHover and 5 or 0)
+      local badgeFont = game.fonts.badge or game.fonts.small
+
+      -- Halo resplandeciente (siempre en jefe, en hover para el resto)
+      if isBossCard or isHover then
+        local gp = 0.55 + 0.45 * math.sin(T * 3)
+        love.graphics.setBlendMode("add")
+        love.graphics.setColor(catColor[1], catColor[2], catColor[3], (isBossCard and 0.13 or 0.07) * gp)
+        love.graphics.rectangle("fill", cx - 12, oy - 12, cw + 24, ch + 24, 18, 18)
+        love.graphics.setBlendMode("alpha")
       end
 
-      -- Sombra de la tarjeta
+      -- Sombra
       love.graphics.setColor(0.0, 0.0, 0.0, 0.55)
-      love.graphics.rectangle("fill", cx, cy + 6, cw, ch, 14, 14)
+      love.graphics.rectangle("fill", cx, oy + 8, cw, ch, 14, 14)
 
-      -- Fondo de la tarjeta
-      if isHover then
-        love.graphics.setColor(isBossCard and { 0.18, 0.14, 0.05, 0.98 } or { 0.06, 0.14, 0.12, 0.96 })
-        love.graphics.rectangle("fill", cx - 2, cy - 3, cw + 4, ch + 6, 14, 14)
-        love.graphics.setColor(catColor[1], catColor[2], catColor[3], 0.98)
-        love.graphics.setLineWidth(isBossCard and 3 or 2)
-        love.graphics.rectangle("line", cx - 2, cy - 3, cw + 4, ch + 6, 14, 14)
+      -- Fondo
+      if isBossCard then
+        love.graphics.setColor(0.14, 0.11, 0.045, 0.97)
+      elseif isHover then
+        love.graphics.setColor(0.06, 0.14, 0.12, 0.97)
       else
-        love.graphics.setColor(isBossCard and { 0.12, 0.09, 0.03, 0.94 } or { 0.04, 0.08, 0.08, 0.92 })
-        love.graphics.rectangle("fill", cx, cy, cw, ch, 12, 12)
-        love.graphics.setColor(catColor[1], catColor[2], catColor[3], isBossCard and 0.85 or 0.38)
-        love.graphics.setLineWidth(isBossCard and 2 or 1)
-        love.graphics.rectangle("line", cx, cy, cw, ch, 12, 12)
+        love.graphics.setColor(0.04, 0.08, 0.08, 0.93)
       end
+      love.graphics.rectangle("fill", cx, oy, cw, ch, 12, 12)
 
-      -- Badge superior de Categoría
-      local bW, bH = 100, 20
-      local bX, bY = math.floor(cx + cw / 2 - bW / 2), cy + 14
-      love.graphics.setColor(catColor[1], catColor[2], catColor[3], 0.22)
+      -- Borde (doble y ornamentado en las de jefe)
+      love.graphics.setLineWidth(isBossCard and 3 or (isHover and 2 or 1))
+      love.graphics.setColor(catColor[1], catColor[2], catColor[3], isBossCard and 0.95 or (isHover and 0.95 or 0.40))
+      love.graphics.rectangle("line", cx, oy, cw, ch, 12, 12)
+      if isBossCard then
+        love.graphics.setLineWidth(1)
+        love.graphics.setColor(gold[1], gold[2], gold[3], 0.55)
+        love.graphics.rectangle("line", cx + 4, oy + 4, cw - 8, ch - 8, 9, 9)
+        for _, cnr in ipairs({ { cx + 11, oy + 11 }, { cx + cw - 11, oy + 11 }, { cx + 11, oy + ch - 11 }, { cx + cw - 11, oy + ch - 11 } }) do
+          local dxp, dyp = cnr[1], cnr[2]
+          love.graphics.setColor(gold[1], gold[2], gold[3], 0.9)
+          love.graphics.polygon("fill", dxp, dyp - 4, dxp + 4, dyp, dxp, dyp + 4, dxp - 4, dyp)
+        end
+      else
+        -- Cabecera tintada con el color de la categoría
+        love.graphics.setColor(catColor[1], catColor[2], catColor[3], isHover and 0.16 or 0.09)
+        love.graphics.rectangle("fill", cx + 3, oy + 3, cw - 6, 40, 10, 10)
+        love.graphics.setColor(catColor[1], catColor[2], catColor[3], 0.30)
+        love.graphics.line(cx + 10, oy + 42, cx + cw - 10, oy + 42)
+        -- Marcas de esquina en L
+        love.graphics.setColor(catColor[1], catColor[2], catColor[3], isHover and 0.85 or 0.45)
+        local cl = 9
+        for _, c in ipairs({ { cx + 8, oy + 8, 1, 1 }, { cx + cw - 8, oy + 8, -1, 1 }, { cx + 8, oy + ch - 8, 1, -1 }, { cx + cw - 8, oy + ch - 8, -1, -1 } }) do
+          love.graphics.line(c[1], c[2], c[1] + cl * c[3], c[2])
+          love.graphics.line(c[1], c[2], c[1], c[2] + cl * c[4])
+        end
+      end
+      love.graphics.setLineWidth(1)
+
+      -- Badge de categoría (ajustado al texto, sin partirse)
+      love.graphics.setFont(badgeFont)
+      local bW = math.min(cw - 10, badgeFont:getWidth(opt.category) + 24)
+      local bH = 20
+      local bX, bY = math.floor(cx + cw / 2 - bW / 2), oy + 14
+      love.graphics.setColor(catColor[1], catColor[2], catColor[3], 0.20)
       love.graphics.rectangle("fill", bX, bY, bW, bH, 10, 10)
-      love.graphics.setColor(catColor[1], catColor[2], catColor[3], 0.85)
+      love.graphics.setColor(catColor[1], catColor[2], catColor[3], 0.90)
       love.graphics.rectangle("line", bX, bY, bW, bH, 10, 10)
+      love.graphics.setColor(catColor[1], catColor[2], catColor[3], 1.0)
+      love.graphics.printf(opt.category, bX, bY + 4, bW, "center")
 
-      love.graphics.setFont(game.fonts.badge or game.fonts.small)
-      love.graphics.setColor(catColor[1], catColor[2], catColor[3], 0.98)
-      love.graphics.printf(opt.category, bX, bY + 3, bW, "center")
-
-      -- Emblema circular con el icono vectorial
-      local emblemX, emblemY = math.floor(cx + cw / 2), cy + 72
-      love.graphics.setColor(catColor[1], catColor[2], catColor[3], isHover and 0.25 or 0.12)
+      -- Emblema circular con icono vectorial
+      local emblemX, emblemY = math.floor(cx + cw / 2), oy + 74
+      if isBossCard then
+        -- chispas orbitando (sensación legendaria)
+        for s = 0, 7 do
+          local a = T * 1.3 + s * math.pi / 4
+          local tw = 0.4 + 0.6 * (0.5 + 0.5 * math.sin(T * 3 + s))
+          love.graphics.setColor(gold[1], gold[2], gold[3], tw)
+          love.graphics.circle("fill", emblemX + math.cos(a) * 33, emblemY + math.sin(a) * 33, 1.6)
+        end
+      end
+      love.graphics.setColor(catColor[1], catColor[2], catColor[3], isHover and 0.28 or 0.14)
       love.graphics.circle("fill", emblemX, emblemY, 26)
-      love.graphics.setColor(catColor[1], catColor[2], catColor[3], isHover and 0.85 or 0.45)
+      love.graphics.setColor(catColor[1], catColor[2], catColor[3], isHover and 0.90 or 0.50)
+      love.graphics.setLineWidth(isBossCard and 2 or 1)
       love.graphics.circle("line", emblemX, emblemY, 26)
+      love.graphics.setLineWidth(1)
+      if not isBossCard then
+        -- Marcas alrededor del emblema
+        love.graphics.setColor(catColor[1], catColor[2], catColor[3], isHover and 0.80 or 0.45)
+        for a = 0, 3 do
+          local an = a * math.pi / 2 + math.pi / 4
+          love.graphics.line(emblemX + math.cos(an) * 28, emblemY + math.sin(an) * 28, emblemX + math.cos(an) * 32, emblemY + math.sin(an) * 32)
+        end
+      end
 
       drawUpgradeIcon(opt.id, emblemX, emblemY, catColor)
 
       -- Nombre de la habilidad
       love.graphics.setFont(game.fonts.button)
-      love.graphics.setColor(0.96, 0.98, 0.96)
-      love.graphics.printf(opt.name, cx + 8, cy + 112, cw - 16, "center")
+      love.graphics.setColor(0.03, 0.05, 0.04, 0.8)
+      love.graphics.printf(opt.name, cx + 9, oy + 113, cw - 16, "center")
+      love.graphics.setColor(isBossCard and gold or { 0.96, 0.98, 0.96 })
+      love.graphics.printf(opt.name, cx + 8, oy + 112, cw - 16, "center")
 
-      -- Línea divisoria suave
-      love.graphics.setColor(0.3, 0.5, 0.4, 0.3)
-      love.graphics.line(cx + 20, cy + 142, cx + cw - 20, cy + 142)
+      -- Línea divisoria
+      love.graphics.setColor(catColor[1], catColor[2], catColor[3], 0.35)
+      love.graphics.line(cx + 20, oy + 144, cx + cw - 20, oy + 144)
 
       -- Descripción
       love.graphics.setFont(game.fonts.small)
       love.graphics.setColor(0.84, 0.91, 0.88)
-      love.graphics.printf(opt.desc, cx + 14, cy + 154, cw - 28, "center")
+      love.graphics.printf(opt.desc, cx + 14, oy + 154, cw - 28, "center")
 
       -- Botón de selección inferior
       local btnW, btnH = cw - 32, 34
-      local btnX, btnY = math.floor(cx + 16), math.floor(cy + ch - 46)
-
+      local btnX, btnY = math.floor(cx + 16), math.floor(oy + ch - 46)
       if isHover then
         love.graphics.setColor(catColor[1], catColor[2], catColor[3], 0.95)
         love.graphics.rectangle("fill", btnX, btnY, btnW, btnH, 8, 8)
-        love.graphics.setFont(game.fonts.button)
         love.graphics.setColor(0.04, 0.08, 0.06)
         love.graphics.printf("ELEGIR  [" .. i .. "]", btnX, btnY + 7, btnW, "center")
       else
         love.graphics.setColor(0.12, 0.26, 0.18, 0.9)
         love.graphics.rectangle("fill", btnX, btnY, btnW, btnH, 8, 8)
-        love.graphics.setColor(catColor[1], catColor[2], catColor[3], 0.5)
+        love.graphics.setColor(catColor[1], catColor[2], catColor[3], 0.55)
         love.graphics.rectangle("line", btnX, btnY, btnW, btnH, 8, 8)
-        love.graphics.setFont(game.fonts.button)
         love.graphics.setColor(0.90, 0.96, 0.92)
         love.graphics.printf("ELEGIR  [" .. i .. "]", btnX, btnY + 7, btnW, "center")
       end
