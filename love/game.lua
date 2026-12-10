@@ -860,6 +860,7 @@ local function updateVenezuelanBoss(enemy, dt)
   end
   enemy.walkTimer = (enemy.walkTimer or 0) + dt * 10
   enemy.aiTimer = (enemy.aiTimer or 2.8) - dt
+  enemy.attackAnim = math.max(0, (enemy.attackAnim or 0) - dt)
 
   local id = enemy.bossId or "el_silbon"
 
@@ -877,6 +878,7 @@ local function updateVenezuelanBoss(enemy, dt)
       if enemy.aiTimer <= 0 then
         enemy.state = "telegraph"
         enemy.stateTimer = 0.55
+        enemy.attackAnim = 0.55; enemy.attackAnimMax = 0.55
         game.screenShake = 0.15
       end
 
@@ -885,6 +887,7 @@ local function updateVenezuelanBoss(enemy, dt)
       if enemy.stateTimer <= 0 then
         enemy.state = "charge"
         enemy.stateTimer = 1.15
+        enemy.attackAnim = 1.15; enemy.attackAnimMax = 1.15
         enemy.chargeVx = normX * 240
         enemy.chargeVy = normY * 240
         game.screenShake = 0.28
@@ -948,6 +951,7 @@ local function updateVenezuelanBoss(enemy, dt)
       if enemy.aiTimer <= 0 then
         enemy.state = "scream"
         enemy.stateTimer = 0.95
+        enemy.attackAnim = 0.95; enemy.attackAnimMax = 0.95
         game.screenShake = 0.22
         table.insert(game.bossEffects, {
           kind = "llorona_scream",
@@ -970,6 +974,7 @@ local function updateVenezuelanBoss(enemy, dt)
       if enemy.stateTimer <= 0 then
         enemy.state = "grab_lunge"
         enemy.stateTimer = 1.6
+        enemy.attackAnim = 1.6; enemy.attackAnimMax = 1.6
       end
 
     elseif enemy.state == "grab_lunge" then
@@ -1002,6 +1007,7 @@ local function updateVenezuelanBoss(enemy, dt)
 
     if enemy.aiTimer <= 0 then
       enemy.aiTimer = 3.4
+      enemy.attackAnim = 0.7; enemy.attackAnimMax = 0.7
       table.insert(game.bossEffects, {
         kind = "silbon_whistle",
         x = enemy.x,
@@ -1032,6 +1038,7 @@ local function updateVenezuelanBoss(enemy, dt)
 
     if enemy.aiTimer <= 0 then
       enemy.aiTimer = 2.8
+      enemy.attackAnim = 0.7; enemy.attackAnimMax = 0.7
       table.insert(game.duendeTraps, {
         x = enemy.x,
         y = enemy.y,
@@ -1061,6 +1068,7 @@ local function updateVenezuelanBoss(enemy, dt)
 
     if enemy.aiTimer <= 0 then
       enemy.aiTimer = 3.2
+      enemy.attackAnim = 0.7; enemy.attackAnimMax = 0.7
       table.insert(game.fearShots, {
         x = enemy.x,
         y = enemy.y - 20,
@@ -1084,6 +1092,7 @@ local function updateVenezuelanBoss(enemy, dt)
 
     if enemy.aiTimer <= 0 then
       enemy.aiTimer = 2.6
+      enemy.attackAnim = 0.7; enemy.attackAnimMax = 0.7
       table.insert(game.fearShots, {
         x = enemy.x,
         y = enemy.y - 15,
@@ -2048,35 +2057,22 @@ local function drawVenezuelanBoss(enemy)
   love.graphics.push()
   love.graphics.scale(lookDir, 1)
 
-  -- === Presencia de JEFE (comun a los 6): resplandor, halo y sello ancestral ===
-  do
-    local bcol = enemy.color or { 0.9, 0.4, 0.4 }
-    local auraP = 1.0 + math.sin(t * 2.2) * 0.08
-    -- Charco de luz en el suelo y halo tras el cuerpo (luminoso/aditivo)
-    love.graphics.setBlendMode("add")
-    love.graphics.setColor(bcol[1], bcol[2], bcol[3], 0.11)
-    love.graphics.ellipse("fill", 0, 0, 40 * auraP, 14 * auraP)
-    love.graphics.setColor(bcol[1], bcol[2], bcol[3], 0.07)
-    love.graphics.ellipse("fill", 0, -30, 26, 36)
-    love.graphics.setBlendMode("alpha")
-    -- Sello ancestral giratorio achatado bajo el jefe
-    love.graphics.setColor(bcol[1], bcol[2], bcol[3], 0.30)
-    love.graphics.setLineWidth(1.5)
-    love.graphics.ellipse("line", 0, 0, 34, 11)
-    love.graphics.ellipse("line", 0, 0, 27, 9)
-    love.graphics.setLineWidth(1)
-    local rot = t * 0.5
-    for ri = 0, 7 do
-      local a = rot + ri * (math.pi / 4)
-      love.graphics.circle("fill", math.cos(a) * 30.5, math.sin(a) * 10, 1.5)
-    end
-  end
-
   -- === Sprite pixel-art del jefe (si existe); si no, respaldo por formas ===
   local bossSpr = game.bossSprites and game.bossSprites[id]
   if bossSpr then
-    local fi = (math.floor(phase * 0.6) % #bossSpr) + 1
-    local img = bossSpr[fi]
+    -- Elegir set segun el estado: ataque (lanzar/zarpazo/hechizo) o locomocion
+    local frames, img
+    local atkSet = bossSpr.attack
+    if atkSet and #atkSet > 0 and (enemy.attackAnim or 0) > 0 then
+      local maxA = enemy.attackAnimMax or enemy.attackAnim
+      local prog = 1 - (enemy.attackAnim / maxA)
+      local fi = math.min(#atkSet, math.max(1, math.floor(prog * #atkSet) + 1))
+      img = atkSet[fi]
+    else
+      frames = bossSpr.walk
+      local fi = (math.floor(phase * 0.6) % #frames) + 1
+      img = frames[fi]
+    end
     local iw, ih = img:getWidth(), img:getHeight()
     local bscale = 62 / ih
     -- Sombra de contacto bajo el jefe
@@ -4098,12 +4094,13 @@ function love.load()
     end
   end
 
-  -- Sprites pixel-art animados de los jefes para el combate (N cuadros variables)
+  -- Sprites pixel-art animados de los jefes: set de locomocion + set de ataque
   game.bossSprites = {}
-  for _, name in ipairs(bossNames) do
+  local function loadBossSet(name, suffix)
     local frames = {}
     for f = 1, 12 do
-      local ok, im = pcall(love.graphics.newImage, "assets/bosses/ingame/" .. name .. "_" .. f .. ".png")
+      local path = "assets/bosses/ingame/" .. name .. suffix .. f .. ".png"
+      local ok, im = pcall(love.graphics.newImage, path)
       if ok and im then
         im:setFilter("nearest", "nearest")
         frames[#frames + 1] = im
@@ -4111,7 +4108,13 @@ function love.load()
         break
       end
     end
-    if #frames >= 2 then game.bossSprites[name] = frames end
+    return frames
+  end
+  for _, name in ipairs(bossNames) do
+    local walk = loadBossSet(name, "_")
+    if #walk >= 2 then
+      game.bossSprites[name] = { walk = walk, attack = loadBossSet(name, "_atk_") }
+    end
   end
 end
 
