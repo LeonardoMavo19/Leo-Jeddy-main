@@ -724,6 +724,38 @@ local function resetGame()
     })
   end
 
+  -- Decoración estática del mapa (claros, rocas, raíces, hongos, flores)
+  game.groundDecor = {}
+  local function randPos() return love.math.random() * game.worldWidth, love.math.random() * game.worldHeight end
+  for _ = 1, 11 do
+    local x, y = randPos()
+    table.insert(game.groundDecor, { kind = "clearing", x = x, y = y,
+      rx = 55 + love.math.random() * 90, ry = 36 + love.math.random() * 55, sh = love.math.random() })
+  end
+  for _ = 1, 26 do
+    local x, y = randPos()
+    table.insert(game.groundDecor, { kind = "rock", x = x, y = y, s = 4 + love.math.random() * 5, sh = love.math.random() })
+  end
+  for _ = 1, 18 do
+    local x, y = randPos()
+    table.insert(game.groundDecor, { kind = "root", x = x, y = y,
+      len = 14 + love.math.random() * 22, ang = love.math.random() * math.pi })
+  end
+  for _ = 1, 24 do
+    local x, y = randPos()
+    table.insert(game.groundDecor, { kind = "mushroom", x = x, y = y, h = 5 + love.math.random() * 4, seed = love.math.random() * 20 })
+  end
+  for _ = 1, 20 do
+    local x, y = randPos()
+    table.insert(game.groundDecor, { kind = "flower", x = x, y = y, seed = love.math.random() * 20 })
+  end
+  -- Charcos de luz de luna que rompen la oscuridad
+  game.moonPools = {}
+  for _ = 1, 4 do
+    local x, y = randPos()
+    table.insert(game.moonPools, { x = x, y = y, rx = 150 + love.math.random() * 120, ry = 100 + love.math.random() * 90 })
+  end
+
   game.fireflies = {}
   for _ = 1, 35 do
     table.insert(game.fireflies, {
@@ -2883,27 +2915,97 @@ local function drawEnemy(enemy)
 end
 
 local function drawGround()
-  -- Bosque nocturno profundo (verde abeto / medianoche)
-  love.graphics.setColor(0.045, 0.080, 0.070)
-  love.graphics.rectangle("fill", 0, 0, game.worldWidth, game.worldHeight)
+  local ww, wh = game.worldWidth, game.worldHeight
+  local t = game.elapsed or 0
+
+  -- Bosque nocturno profundo (verde abeto / medianoche) con degradado vertical
+  for y = 0, wh, 40 do
+    local f = y / wh
+    love.graphics.setColor(0.050 - f * 0.014, 0.086 - f * 0.024, 0.074 - f * 0.020)
+    love.graphics.rectangle("fill", 0, y, ww, 40)
+  end
+
+  -- Charcos de luz de luna (rompen la oscuridad, muy sutiles)
+  for _, mp in ipairs(game.moonPools or {}) do
+    love.graphics.setColor(0.40, 0.55, 0.60, 0.020)
+    love.graphics.ellipse("fill", mp.x, mp.y, mp.rx, mp.ry)
+    love.graphics.setColor(0.45, 0.60, 0.62, 0.022)
+    love.graphics.ellipse("fill", mp.x, mp.y, mp.rx * 0.55, mp.ry * 0.55)
+  end
+
+  -- Claros de tierra desgastada
+  for _, d in ipairs(game.groundDecor or {}) do
+    if d.kind == "clearing" then
+      love.graphics.setColor(0.070, 0.058, 0.044, 0.45)
+      love.graphics.ellipse("fill", d.x, d.y, d.rx, d.ry)
+      love.graphics.setColor(0.085, 0.070, 0.050, 0.35)
+      love.graphics.ellipse("fill", d.x + d.sh * 10, d.y - d.sh * 6, d.rx * 0.6, d.ry * 0.6)
+    end
+  end
+
+  -- Marcas base del suelo (musgo, hierba, tierra, guijarros)
   for _, mark in ipairs(game.groundMarks) do
     if mark.kind == 1 then
-      -- Mancha de musgo nocturno
       love.graphics.setColor(0.035, 0.065, 0.055, 0.50)
       love.graphics.ellipse("fill", mark.x, mark.y, 13, 5)
     elseif mark.kind == 2 then
-      -- Briznas de hierba bajo la luz de la luna (tono plata tenue)
       love.graphics.setColor(0.12, 0.20, 0.17, 0.45)
       love.graphics.line(mark.x - 3, mark.y + 3, mark.x, mark.y - 3, mark.x + 4, mark.y + 2)
     elseif mark.kind == 3 then
-      -- Suelo y sombras de tierra oscura húmeda
       love.graphics.setColor(0.02, 0.035, 0.03, 0.55)
       love.graphics.circle("fill", mark.x, mark.y, 3 + mark.shade * 5)
     else
-      -- Guijarros y motas minerales que reflejan la noche
       love.graphics.setColor(0.18, 0.24, 0.26, 0.35)
       love.graphics.circle("fill", mark.x, mark.y, 1.5)
     end
+  end
+
+  -- Decoración detallada (rocas, raíces, hongos luminosos, flores pálidas)
+  for _, d in ipairs(game.groundDecor or {}) do
+    if d.kind == "rock" then
+      love.graphics.setColor(0.02, 0.03, 0.03, 0.5)
+      love.graphics.ellipse("fill", d.x, d.y + d.s * 0.5, d.s * 1.2, d.s * 0.5)   -- sombra
+      love.graphics.setColor(0.16 + d.sh * 0.06, 0.20 + d.sh * 0.06, 0.22 + d.sh * 0.06)
+      love.graphics.ellipse("fill", d.x, d.y, d.s, d.s * 0.8)
+      love.graphics.setColor(0.28, 0.33, 0.35, 0.7)
+      love.graphics.ellipse("fill", d.x - d.s * 0.3, d.y - d.s * 0.3, d.s * 0.4, d.s * 0.3)  -- brillo lunar
+    elseif d.kind == "root" then
+      love.graphics.setColor(0.04, 0.05, 0.04, 0.6)
+      local dx, dy = math.cos(d.ang) * d.len, math.sin(d.ang) * d.len
+      love.graphics.setLineWidth(2)
+      love.graphics.line(d.x - dx, d.y - dy, d.x, d.y, d.x + dx * 0.7, d.y + dy * 0.7 - 4)
+      love.graphics.setLineWidth(1)
+    elseif d.kind == "mushroom" then
+      local sway = math.sin(t * 1.3 + d.seed) * 1.2
+      love.graphics.setColor(0.02, 0.03, 0.03, 0.5)
+      love.graphics.ellipse("fill", d.x, d.y + 1, 4, 1.6)
+      love.graphics.setColor(0.78, 0.80, 0.70)                     -- tallo pálido
+      love.graphics.rectangle("fill", d.x - 1 + sway * 0.4, d.y - d.h, 2, d.h)
+      love.graphics.setColor(0.30, 0.90, 0.55, 0.22)               -- resplandor
+      love.graphics.circle("fill", d.x + sway, d.y - d.h, 6)
+      love.graphics.setColor(0.45, 0.95, 0.60)                     -- sombrero bioluminiscente
+      love.graphics.ellipse("fill", d.x + sway, d.y - d.h, 4, 2.6)
+    elseif d.kind == "flower" then
+      local glow = 0.5 + 0.5 * math.sin(t * 2.0 + d.seed)
+      love.graphics.setColor(0.60, 0.70, 0.95, 0.5 + 0.3 * glow)
+      for a = 0, 5 do
+        local an = a * math.pi / 2.5
+        love.graphics.circle("fill", d.x + math.cos(an) * 2.2, d.y + math.sin(an) * 2.2, 1.3)
+      end
+      love.graphics.setColor(0.95, 0.90, 0.55)
+      love.graphics.circle("fill", d.x, d.y, 1.3)
+    end
+  end
+
+  -- Muro de bosque: borde oscuro envolvente del área de combate
+  local bw = 70
+  for i = 0, bw, 4 do
+    local a = (1 - i / bw); a = a * a * 0.5
+    love.graphics.setColor(0.0, 0.01, 0.015, a)
+    love.graphics.rectangle("fill", 0, i, ww, 4)                 -- arriba
+    love.graphics.rectangle("fill", 0, wh - i - 4, ww, 4)       -- abajo
+    love.graphics.rectangle("fill", i, 0, 4, wh)                -- izquierda
+    love.graphics.rectangle("fill", ww - i - 4, 0, 4, wh)      -- derecha
   end
 end
 
@@ -3009,11 +3111,19 @@ local function drawWorld()
     love.graphics.circle("fill", cx, cy - 10, 2)
   end
 
-  -- Dibujar textos flotantes en el mundo
+  -- Dibujar textos flotantes en el mundo (se elevan, con sombra y desvanecido)
+  love.graphics.setFont(game.fonts.button)
   for _, ft in ipairs(game.floatingTexts or {}) do
-    love.graphics.setFont(game.fonts.button)
-    love.graphics.setColor(ft.col[1], ft.col[2], ft.col[3], math.min(1.0, ft.life))
-    love.graphics.printf(ft.text, ft.x - 150, ft.y, 300, "center")
+    local life = ft.life or 1.0
+    local age = 1.6 - life
+    local rise = -age * 22                                   -- se eleva al desvanecerse
+    local pop = math.min(1.0, age * 7)                       -- pequeño impulso de entrada
+    local a = math.min(1.0, life * 1.3)
+    local yy = ft.y + rise
+    love.graphics.setColor(0.02, 0.03, 0.02, a * 0.8)        -- sombra
+    love.graphics.printf(ft.text, ft.x - 149, yy + 1.5, 300, "center")
+    love.graphics.setColor(ft.col[1], ft.col[2], ft.col[3], a)
+    love.graphics.printf(ft.text, ft.x - 150, yy, 300, "center")
   end
 
   -- Luciérnagas flotantes en la noche
@@ -3060,55 +3170,102 @@ end
 
 local function drawMinimap()
   local width, height = love.graphics.getDimensions()
-  local mapW = 108
+  local t = game.elapsed or 0
+  local mapW = 120
   local aspectRatio = game.worldWidth / math.max(1, game.worldHeight)
-  local mapH = math.floor(clamp(mapW / aspectRatio, 58, 78))
+  local mapH = math.floor(clamp(mapW / aspectRatio, 64, 84))
   local mapX = 16
-  local mapY = 16
+  local headH = 15
+  local mapY = 16 + headH
 
-  love.graphics.setColor(0.03, 0.06, 0.08, 0.52)
-  love.graphics.rectangle("fill", mapX, mapY, mapW, mapH, 7, 7)
-  love.graphics.setColor(0.35, 0.65, 0.78, 0.35)
-  love.graphics.rectangle("line", mapX, mapY, mapW, mapH, 7, 7)
+  -- Cabecera del minimapa
+  love.graphics.setColor(0.05, 0.10, 0.12, 0.92)
+  love.graphics.rectangle("fill", mapX, 16, mapW, headH, 6, 6)
+  love.graphics.setFont(game.fonts.small)
+  love.graphics.setColor(0.55, 0.85, 0.92, 0.9)
+  love.graphics.print("MAPA", mapX + 7, 17)
+  -- Brújula (N)
+  love.graphics.setColor(0.70, 0.85, 0.90, 0.8)
+  love.graphics.print("N", mapX + mapW - 14, 17)
+  love.graphics.polygon("fill", mapX + mapW - 18, 24, mapX + mapW - 20, 28, mapX + mapW - 16, 28)
+
+  -- Cuerpo del mapa
+  love.graphics.setColor(0.03, 0.06, 0.08, 0.78)
+  love.graphics.rectangle("fill", mapX, mapY, mapW, mapH, 6, 6)
+
+  -- Rejilla tenue
+  love.graphics.setColor(0.20, 0.42, 0.48, 0.10)
+  for gx = 1, 3 do love.graphics.line(mapX + gx * mapW / 4, mapY + 2, mapX + gx * mapW / 4, mapY + mapH - 2) end
+  for gy = 1, 2 do love.graphics.line(mapX + 2, mapY + gy * mapH / 3, mapX + mapW - 2, mapY + gy * mapH / 3) end
 
   local scaleX = mapW / game.worldWidth
   local scaleY = mapH / game.worldHeight
 
-  love.graphics.setColor(0.22, 0.40, 0.25, 0.4)
+  -- Árboles
+  love.graphics.setColor(0.22, 0.42, 0.26, 0.5)
   for _, tree in ipairs(game.trees) do
     love.graphics.circle("fill", mapX + tree.x * scaleX, mapY + tree.y * scaleY, 1.6)
   end
+  -- Pepitas de oro visibles en el mapa
+  for _, peb in ipairs(game.droppedPebbles or {}) do
+    if peb.isGold then
+      love.graphics.setColor(1.0, 0.85, 0.25, 0.9)
+      love.graphics.circle("fill", mapX + peb.x * scaleX, mapY + peb.y * scaleY, 1.4)
+    end
+  end
 
-  local camW = width * scaleX
-  local camH = height * scaleY
+  -- Viewport de la cámara
   local camLeft = (game.cameraX or 0) * scaleX
   local camTop = (game.cameraY or 0) * scaleY
-  love.graphics.setColor(1, 1, 1, 0.06)
-  love.graphics.rectangle("fill", mapX + camLeft, mapY + camTop, camW, camH)
-  love.graphics.setColor(1, 1, 1, 0.18)
-  love.graphics.rectangle("line", mapX + camLeft, mapY + camTop, camW, camH)
+  love.graphics.setColor(1, 1, 1, 0.05)
+  love.graphics.rectangle("fill", mapX + camLeft, mapY + camTop, width * scaleX, height * scaleY)
+  love.graphics.setColor(0.85, 0.95, 1.0, 0.22)
+  love.graphics.rectangle("line", mapX + camLeft, mapY + camTop, width * scaleX, height * scaleY)
 
+  -- Enemigos (el jefe destaca como diamante dorado que late)
   for _, enemy in ipairs(game.enemies) do
     local ex = mapX + enemy.x * scaleX
     local ey = mapY + enemy.y * scaleY
-    love.graphics.setColor(1, 0.32, 0.32, 0.25)
-    love.graphics.circle("fill", ex, ey, 4.0)
-    love.graphics.setColor(1, 0.32, 0.32, 0.90)
-    love.graphics.circle("fill", ex, ey, 2.5)
+    if enemy.isBoss then
+      local pulse = 0.6 + 0.4 * math.sin(t * 5)
+      local bc = enemy.color or { 1.0, 0.35, 0.40 }
+      love.graphics.setColor(bc[1], bc[2], bc[3], 0.30 * pulse)
+      love.graphics.circle("fill", ex, ey, 7)
+      love.graphics.setColor(1.0, 0.85, 0.30, 0.95)
+      local r = 4.2
+      love.graphics.polygon("fill", ex, ey - r, ex + r, ey, ex, ey + r, ex - r, ey)
+      love.graphics.setColor(bc[1], bc[2], bc[3], 1.0)
+      love.graphics.polygon("fill", ex, ey - r * 0.6, ex + r * 0.6, ey, ex, ey + r * 0.6, ex - r * 0.6, ey)
+    else
+      love.graphics.setColor(1, 0.32, 0.32, 0.25)
+      love.graphics.circle("fill", ex, ey, 3.6)
+      love.graphics.setColor(1, 0.36, 0.36, 0.92)
+      love.graphics.circle("fill", ex, ey, 2.1)
+    end
   end
 
+  -- Jugador: flecha direccional con anillo que late
   local px = mapX + game.player.x * scaleX
   local py = mapY + game.player.y * scaleY
-  love.graphics.setColor(0.48, 0.89, 0.58, 0.3)
-  love.graphics.circle("fill", px, py, 5.0)
-  love.graphics.setColor(0.48, 0.89, 0.58, 0.95)
-  love.graphics.circle("fill", px, py, 3.2)
+  local ppulse = 0.5 + 0.5 * math.sin(t * 4)
+  love.graphics.setColor(0.48, 0.89, 0.58, 0.22 + 0.18 * ppulse)
+  love.graphics.circle("line", px, py, 5 + ppulse)
+  local fx, fy = game.player.facingX or 0, game.player.facingY or 1
+  local fl = math.sqrt(fx * fx + fy * fy)
+  if fl < 0.01 then fx, fy, fl = 0, 1, 1 end
+  fx, fy = fx / fl, fy / fl
+  local px2, py2 = -fy, fx   -- perpendicular
+  love.graphics.setColor(0.55, 1.0, 0.68, 1.0)
+  love.graphics.polygon("fill",
+    px + fx * 4.5, py + fy * 4.5,
+    px - fx * 2.5 + px2 * 3, py - fy * 2.5 + py2 * 3,
+    px - fx * 2.5 - px2 * 3, py - fy * 2.5 - py2 * 3)
   love.graphics.setColor(1, 1, 1, 0.95)
-  love.graphics.circle("fill", px, py, 1.2)
+  love.graphics.circle("fill", px, py, 1.1)
 
-  love.graphics.setFont(game.fonts.small)
-  love.graphics.setColor(0.78, 0.83, 0.83, 0.45)
-  love.graphics.print("MAPA", mapX + 5, mapY + 3)
+  -- Borde del panel
+  love.graphics.setColor(0.35, 0.65, 0.78, 0.45)
+  love.graphics.rectangle("line", mapX, mapY, mapW, mapH, 6, 6)
 end
 
 local function drawHud()
@@ -3176,24 +3333,61 @@ local function drawHud()
     love.graphics.setColor(0.85, 0.70, 0.30)
     love.graphics.rectangle("line", barX - 3, barY - 3, barW + 6, barH + 6, 6, 6)
   else
-    love.graphics.setColor(0.06, 0.09, 0.11, 0.82)
-    love.graphics.rectangle("fill", width / 2 - 82, 18, 164, 42, 16, 16)
+    local tpW, tpX, tpY = 168, width / 2 - 84, 18
+    love.graphics.setColor(0.06, 0.09, 0.11, 0.85)
+    love.graphics.rectangle("fill", tpX, tpY, tpW, 42, 16, 16)
+    love.graphics.setColor(0.40, 0.70, 0.55, 0.40)
+    love.graphics.rectangle("line", tpX, tpY, tpW, 42, 16, 16)
+    -- Icono de reloj
+    local ccx, ccy = tpX + 26, tpY + 21
+    love.graphics.setColor(0.48, 0.90, 0.62, 0.9)
+    love.graphics.circle("line", ccx, ccy, 9)
+    love.graphics.setLineWidth(1.5)
+    love.graphics.line(ccx, ccy, ccx, ccy - 5)
+    love.graphics.line(ccx, ccy, ccx + 4, ccy + 1)
+    love.graphics.setLineWidth(1)
+    love.graphics.setFont(game.fonts.hud)
     love.graphics.setColor(0.92, 0.96, 0.96)
-    love.graphics.printf("Tiempo " .. timeText, width / 2 - 82, 29, 164, "center")
+    love.graphics.printf(timeText, tpX + 30, tpY + 11, tpW - 40, "center")
   end
 
   -- 2. Barra de Miedo
   local barWidth, barX = 220, width / 2 - 110
-  love.graphics.setColor(0.06, 0.09, 0.11, 0.82)
+  local fearHi = (game.fear or 0) >= 75
+  local fpulse = 0.5 + 0.5 * math.sin((game.elapsed or 0) * 6)
+  love.graphics.setColor(0.06, 0.09, 0.11, 0.85)
   love.graphics.rectangle("fill", barX, 68, barWidth, 54, 10, 10)
-  local fearColor = game.fear >= 75 and { 1, 0.42, 0.42 } or { 0.81, 0.44, 1 }
+  if fearHi then
+    love.graphics.setColor(1.0, 0.35, 0.38, 0.35 + 0.45 * fpulse)
+    love.graphics.rectangle("line", barX, 68, barWidth, 54, 10, 10)
+  else
+    love.graphics.setColor(0.50, 0.40, 0.65, 0.35)
+    love.graphics.rectangle("line", barX, 68, barWidth, 54, 10, 10)
+  end
+  local fearColor = fearHi and { 1, 0.42, 0.42 } or { 0.81, 0.44, 1 }
+  -- Icono de fantasma/miedo
+  local gx, gy = barX + 20, 83
+  love.graphics.setColor(fearColor[1], fearColor[2], fearColor[3], fearHi and (0.6 + 0.4 * fpulse) or 0.85)
+  love.graphics.arc("fill", gx, gy, 7, math.pi, 0)
+  love.graphics.rectangle("fill", gx - 7, gy, 14, 7)
+  for wv = 0, 2 do love.graphics.polygon("fill", gx - 7 + wv * 5, gy + 7, gx - 4 + wv * 5, gy + 4, gx - 2 + wv * 5, gy + 7) end
+  love.graphics.setColor(0.05, 0.07, 0.09)
+  love.graphics.circle("fill", gx - 2.5, gy - 1, 1.3)
+  love.graphics.circle("fill", gx + 2.5, gy - 1, 1.3)
+  love.graphics.setFont(game.fonts.hud)
   love.graphics.setColor(0.92, 0.96, 0.96)
-  love.graphics.print("Miedo", barX + 12, 76)
-  love.graphics.printf(game.fear .. "%", barX, 76, barWidth - 12, "right")
-  love.graphics.setColor(1, 1, 1, 0.16)
+  love.graphics.print("Miedo", barX + 34, 76)
+  love.graphics.printf((game.fear or 0) .. "%", barX, 76, barWidth - 12, "right")
+  -- Riel y relleno
+  love.graphics.setColor(1, 1, 1, 0.14)
   love.graphics.rectangle("fill", barX + 12, 99, barWidth - 24, 8, 4, 4)
   love.graphics.setColor(fearColor[1], fearColor[2], fearColor[3])
-  love.graphics.rectangle("fill", barX + 12, 99, (barWidth - 24) * game.fear / 100, 8, 4, 4)
+  love.graphics.rectangle("fill", barX + 12, 99, (barWidth - 24) * (game.fear or 0) / 100, 8, 4, 4)
+  love.graphics.setColor(1, 1, 1, 0.30)
+  love.graphics.rectangle("fill", barX + 12, 99, (barWidth - 24) * (game.fear or 0) / 100, 3, 3, 3)
+  -- Marca de umbral de peligro (75%)
+  love.graphics.setColor(1.0, 0.75, 0.30, 0.6)
+  love.graphics.rectangle("fill", barX + 12 + (barWidth - 24) * 0.75, 97, 1.5, 12)
 
   -- 2.1 MORRAL DE PIEDRAS DEL NINO (Municion y Recarga en tiempo real)
   local pouchY = 126
@@ -3274,23 +3468,43 @@ local function drawHud()
   -- 3. Información de Oleada y progreso de enemigos (esquina superior izquierda)
   local isBossWave = ((game.wave or 1) % 5 == 0)
   local enemiesLeft = math.max(0, (game.enemiesTotal or 0) - (game.enemiesDefeated or 0))
-  love.graphics.setColor(0.05, 0.10, 0.08, 0.82)
-  love.graphics.rectangle("fill", 16, 96, 136, 44, 8, 8)
-  love.graphics.setColor(isBossWave and { 1.0, 0.35, 0.40, 0.55 } or { 0.48, 0.95, 0.65, 0.45 })
-  love.graphics.rectangle("line", 16, 96, 136, 44, 8, 8)
+  local wvX, wvY, wvW = 16, 124, 140
+  local accent = isBossWave and { 1.0, 0.35, 0.40 } or { 0.48, 0.95, 0.65 }
+  love.graphics.setColor(0.05, 0.10, 0.08, 0.85)
+  love.graphics.rectangle("fill", wvX, wvY, wvW, 52, 8, 8)
+  love.graphics.setColor(accent[1], accent[2], accent[3], 0.50)
+  love.graphics.rectangle("line", wvX, wvY, wvW, 52, 8, 8)
 
-  love.graphics.setFont(game.fonts.button)
+  -- Icono (calavera en jefe, luna en oleada normal)
+  local icx, icy = wvX + 15, wvY + 15
   if isBossWave then
     love.graphics.setColor(1.0, 0.40, 0.45)
-    love.graphics.print("JEFE " .. (game.wave or 1), 24, 100)
+    love.graphics.circle("fill", icx, icy - 1, 6)
+    love.graphics.rectangle("fill", icx - 4, icy + 3, 8, 4, 1, 1)
+    love.graphics.setColor(0.15, 0, 0)
+    love.graphics.circle("fill", icx - 2, icy - 1, 1.6)
+    love.graphics.circle("fill", icx + 2, icy - 1, 1.6)
   else
-    love.graphics.setColor(0.48, 0.95, 0.65)
-    love.graphics.print("Oleada " .. (game.wave or 1), 24, 100)
+    love.graphics.setColor(0.88, 0.95, 0.70)
+    love.graphics.circle("fill", icx, icy, 6)
+    love.graphics.setColor(0.05, 0.10, 0.08)
+    love.graphics.circle("fill", icx + 2.5, icy - 1.5, 5)
   end
+
+  love.graphics.setFont(game.fonts.button)
+  love.graphics.setColor(accent[1], accent[2], accent[3])
+  love.graphics.print(isBossWave and ("JEFE " .. (game.wave or 1)) or ("Oleada " .. (game.wave or 1)), wvX + 28, wvY + 6)
 
   love.graphics.setFont(game.fonts.small)
   love.graphics.setColor(0.85, 0.92, 0.90)
-  love.graphics.print("Restan: " .. enemiesLeft .. " / " .. (game.enemiesTotal or 0), 24, 120)
+  love.graphics.print("Restan: " .. enemiesLeft .. " / " .. (game.enemiesTotal or 0), wvX + 10, wvY + 26)
+
+  -- Barra de progreso de la oleada
+  local wvProg = clamp((game.enemiesDefeated or 0) / math.max(1, game.enemiesTotal or 1), 0, 1)
+  love.graphics.setColor(0.12, 0.18, 0.16, 0.8)
+  love.graphics.rectangle("fill", wvX + 10, wvY + 42, wvW - 20, 5, 2, 2)
+  love.graphics.setColor(accent[1], accent[2], accent[3], 0.9)
+  love.graphics.rectangle("fill", wvX + 10, wvY + 42, (wvW - 20) * wvProg, 5, 2, 2)
 
   -- 4. Anuncio cinematográfico en pantalla de Oleada
   if (game.waveBannerTimer or 0) > 0 then
@@ -3370,18 +3584,62 @@ local function drawHud()
         love.graphics.printf(bData.subtitle, cardX, bannerY + 28, cardW, "center")
       end
     else
-      love.graphics.setColor(0.04, 0.08, 0.07, 0.88 * alpha)
-      love.graphics.rectangle("fill", width / 2 - 210, bannerY - 14, 420, 68, 12, 12)
-      love.graphics.setColor(0.48, 0.95, 0.65, alpha)
-      love.graphics.rectangle("line", width / 2 - 210, bannerY - 14, 420, 68, 12, 12)
+      local appear = clamp((3.6 - (game.waveBannerTimer or 0)) / 0.35, 0, 1)
+      local bw2 = 420
+      local bh2 = 74
+      local bx2 = width / 2 - bw2 / 2
+      local by2 = math.floor(height * 0.37)   -- bajo el HUD de Miedo/Morral
 
-      love.graphics.setFont(game.fonts.hero or game.fonts.title)
+      -- Resplandor esmeralda de fondo
+      love.graphics.setBlendMode("add")
+      love.graphics.setColor(0.20, 0.80, 0.45, 0.10 * alpha * appear)
+      love.graphics.rectangle("fill", bx2 - 14, by2 - 14, bw2 + 28, bh2 + 28, 18, 18)
+      love.graphics.setBlendMode("alpha")
+
+      -- Panel
+      love.graphics.setColor(0.04, 0.08, 0.07, 0.90 * alpha)
+      love.graphics.rectangle("fill", bx2, by2, bw2, bh2, 14, 14)
       love.graphics.setColor(0.48, 0.95, 0.65, alpha)
-      love.graphics.printf("OLEADA " .. game.wave, 0, bannerY - 4, width, "center")
+      love.graphics.rectangle("line", bx2, by2, bw2, bh2, 14, 14)
+      love.graphics.setColor(0.26, 0.55, 0.38, 0.5 * alpha)
+      love.graphics.rectangle("line", bx2 + 3, by2 + 3, bw2 - 6, bh2 - 6, 11, 11)
+
+      -- Luna creciente decorativa a la izquierda
+      local mcx, mcy = bx2 + 40, by2 + 32
+      love.graphics.setColor(0.48, 0.95, 0.65, 0.18 * alpha)
+      love.graphics.circle("fill", mcx, mcy, 18)
+      love.graphics.setColor(0.90, 0.96, 0.80, alpha)
+      love.graphics.circle("fill", mcx, mcy, 13)
+      love.graphics.setColor(0.04, 0.08, 0.07, alpha)
+      love.graphics.circle("fill", mcx + 5, mcy - 3, 11)
+
+      -- Título y subtítulo
+      love.graphics.setFont(game.fonts.hero or game.fonts.title)
+      love.graphics.setColor(0.03, 0.06, 0.04, 0.9 * alpha)
+      love.graphics.printf("OLEADA " .. game.wave, 2, by2 + 11, width, "center")
+      love.graphics.setColor(0.48, 0.95, 0.65, alpha)
+      love.graphics.printf("OLEADA " .. game.wave, 0, by2 + 9, width, "center")
       love.graphics.setFont(game.fonts.small)
       love.graphics.setColor(0.92, 0.96, 0.94, alpha)
-      love.graphics.printf("¡Elimina a todos los monstruos de la pesadilla!", 0, bannerY + 30, width, "center")
+      love.graphics.printf("Elimina a todos los monstruos de la pesadilla", 0, by2 + 48, width, "center")
     end
+  end
+
+  -- 5. Aviso contextual de miedo crítico
+  if (game.fear or 0) >= 90 and not currentBoss then
+    local tt = game.elapsed or 0
+    local pulse = 0.5 + 0.5 * math.sin(tt * 7)
+    local wW, wH = 300, 30
+    local wX, wY = width / 2 - wW / 2, 148
+    love.graphics.setColor(0.22, 0.03, 0.05, 0.82)
+    love.graphics.rectangle("fill", wX, wY, wW, wH, 8, 8)
+    love.graphics.setColor(1.0, 0.30, 0.32, 0.5 + 0.5 * pulse)
+    love.graphics.setLineWidth(1.5)
+    love.graphics.rectangle("line", wX, wY, wW, wH, 8, 8)
+    love.graphics.setLineWidth(1)
+    love.graphics.setFont(game.fonts.button)
+    love.graphics.setColor(1.0, 0.55 + 0.3 * pulse, 0.55 + 0.3 * pulse)
+    love.graphics.printf("EL MIEDO TE CONSUME", wX, wY + 7, wW, "center")
   end
 
   drawMinimap()
