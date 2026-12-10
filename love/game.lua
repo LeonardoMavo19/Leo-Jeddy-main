@@ -3541,13 +3541,15 @@ local function drawMenu()
     love.graphics.rectangle("fill", 0, y, width, 4)
   end
 
+  local groundY = height * 0.74
+
   -- 2. Estrellas titilantes en el firmamento
   if not game.menuStars then
     game.menuStars = {}
-    for _ = 1, 50 do
+    for _ = 1, 60 do
       table.insert(game.menuStars, {
         x = love.math.random(),
-        y = love.math.random() * 0.65,
+        y = love.math.random() * 0.60,
         speed = 1.5 + love.math.random() * 2.5,
         phase = love.math.random() * 10,
         size = love.math.random() < 0.25 and 1.8 or 1.1,
@@ -3560,36 +3562,94 @@ local function drawMenu()
     love.graphics.circle("fill", star.x * width, star.y * height, star.size)
   end
 
-  -- 3. Luna llena brillante en la esquina superior derecha
-  local moonX, moonY = width - 85, 75
-  love.graphics.setColor(0.75, 0.88, 1.0, 0.06)
+  -- 3. Luna llena brillante con halo amplio en la esquina superior derecha
+  local moonX, moonY = width - 100, 86
+  love.graphics.setColor(0.70, 0.86, 1.0, 0.04)
+  love.graphics.circle("fill", moonX, moonY, 90)
+  love.graphics.setColor(0.75, 0.88, 1.0, 0.07)
   love.graphics.circle("fill", moonX, moonY, 60)
-  love.graphics.setColor(0.85, 0.94, 1.0, 0.12)
+  love.graphics.setColor(0.85, 0.94, 1.0, 0.13)
   love.graphics.circle("fill", moonX, moonY, 40)
-  love.graphics.setColor(0.94, 0.96, 1.0, 0.95)
-  love.graphics.circle("fill", moonX, moonY, 24)
+  love.graphics.setColor(0.94, 0.96, 1.0, 0.96)
+  love.graphics.circle("fill", moonX, moonY, 25)
   -- Cráteres lunares sutiles
   love.graphics.setColor(0.80, 0.85, 0.92, 0.8)
   love.graphics.circle("fill", moonX - 6, moonY - 5, 4.5)
   love.graphics.circle("fill", moonX + 7, moonY + 4, 3.2)
   love.graphics.circle("fill", moonX + 3, moonY - 8, 2.5)
+  -- Jirones de nube cruzando la luna lentamente (velo tenue)
+  for ci = 1, 2 do
+    local cw = (t * (5 + ci * 3) + ci * 50) % (170) - 55
+    love.graphics.setColor(0.05, 0.07, 0.11, 0.28)
+    love.graphics.ellipse("fill", moonX - 30 + cw, moonY + (ci == 1 and 9 or 15), 22, 3.5)
+  end
 
-  -- 4. Siluetas de árboles y colinas nocturnas
-  local groundY = height * 0.74
-  love.graphics.setColor(0.02, 0.045, 0.04)
-  love.graphics.ellipse("fill", width * 0.25, groundY + 10, width * 0.45, 40)
-  love.graphics.ellipse("fill", width * 0.75, groundY + 12, width * 0.45, 45)
+  -- 4. Colinas lejanas difusas tras el bosque
+  love.graphics.setColor(0.02, 0.045, 0.05)
+  love.graphics.ellipse("fill", width * 0.28, groundY + 6, width * 0.5, 54)
+  love.graphics.ellipse("fill", width * 0.76, groundY + 10, width * 0.5, 60)
 
-  -- Pinos enmarcando el horizonte
-  drawTree({ x = 45, y = groundY + 25, scale = 1.35 })
-  drawTree({ x = width - 45, y = groundY + 25, scale = 1.35 })
-  drawTree({ x = width - 120, y = groundY + 18, scale = 1.0 })
+  -- Bosque en dos capas de profundidad (generado una vez)
+  if not game.menuForest or game.menuForest.w ~= width then
+    game.menuForest = { w = width, back = {}, front = {} }
+    local x = -14
+    while x < width + 20 do
+      local pw = 13 + love.math.random() * 9
+      table.insert(game.menuForest.back, { x = x, pw = pw * 0.85, ph = 30 + love.math.random() * 22 })
+      x = x + pw * 1.05
+    end
+    x = -24
+    while x < width + 30 do
+      local pw = 19 + love.math.random() * 13
+      table.insert(game.menuForest.front, { x = x, pw = pw, ph = 44 + love.math.random() * 32 })
+      x = x + pw * 0.95
+    end
+  end
+  local function pine(px, baseY, pw, ph, col)
+    love.graphics.setColor(col)
+    love.graphics.polygon("fill", px - pw, baseY, px + pw, baseY, px, baseY - ph)
+    love.graphics.polygon("fill", px - pw * 0.72, baseY - ph * 0.42, px + pw * 0.72, baseY - ph * 0.42, px, baseY - ph * 1.12)
+  end
+  for _, p in ipairs(game.menuForest.back) do
+    pine(p.x, groundY + 6, p.pw, p.ph, { 0.035, 0.065, 0.075 })
+  end
+  for _, p in ipairs(game.menuForest.front) do
+    pine(p.x, groundY + 10, p.pw, p.ph, { 0.015, 0.038, 0.040 })
+  end
+
+  -- Ojos de monstruos acechando entre los árboles (parpadean y laten)
+  if not game.menuEyes then
+    game.menuEyes = {
+      { x = 0.07, y = 0.645, r = 1, s = 1.7 }, { x = 0.205, y = 0.675, r = 0, s = 2.3 },
+      { x = 0.305, y = 0.620, r = 1, s = 0.6 }, { x = 0.645, y = 0.660, r = 0, s = 3.1 },
+      { x = 0.785, y = 0.632, r = 1, s = 1.2 }, { x = 0.905, y = 0.672, r = 0, s = 2.7 },
+      { x = 0.705, y = 0.700, r = 1, s = 4.0 },
+    }
+  end
+  for _, e in ipairs(game.menuEyes) do
+    local blink = math.sin(t * 0.7 + e.s * 2.1)
+    if blink > -0.85 then                                   -- cierra los ojos de vez en cuando
+      local pulse = 0.55 + 0.45 * math.sin(t * 2.3 + e.s)
+      local ex, ey = e.x * width, e.y * height
+      local er, eg, eb = (e.r == 1) and 1.0 or 1.0, (e.r == 1) and 0.22 or 0.62, (e.r == 1) and 0.18 or 0.12
+      love.graphics.setColor(er, eg, eb, 0.14 * pulse)
+      love.graphics.circle("fill", ex, ey, 7)                -- resplandor
+      love.graphics.setColor(er, eg, eb, 0.9 * pulse)
+      love.graphics.circle("fill", ex - 3, ey, 1.6)
+      love.graphics.circle("fill", ex + 3, ey, 1.6)
+    end
+  end
 
   -- Capa de suelo nocturno en primer plano
   love.graphics.setColor(0.035, 0.070, 0.055)
   love.graphics.rectangle("fill", 0, groundY, width, height - groundY)
   love.graphics.setColor(0.02, 0.04, 0.035)
   love.graphics.rectangle("fill", 0, groundY + 25, width, height - groundY - 25)
+
+  -- Pinos enmarcando el horizonte en primer plano
+  drawTree({ x = 45, y = groundY + 25, scale = 1.35 })
+  drawTree({ x = width - 45, y = groundY + 25, scale = 1.35 })
+  drawTree({ x = width - 120, y = groundY + 18, scale = 1.0 })
 
   -- Colina suave donde descansa el niño
   love.graphics.setColor(0.045, 0.085, 0.065)
@@ -3599,6 +3659,15 @@ local function drawMenu()
   love.graphics.setColor(0.10, 0.18, 0.14, 0.5)
   for gx = 20, width - 20, 28 do
     love.graphics.line(gx, groundY + 2, gx + 2, groundY - 5, gx + 5, groundY + 1)
+  end
+
+  -- Niebla a ras de suelo que se desplaza
+  for mi = 1, 3 do
+    local myy = groundY - 8 + mi * 9
+    local mdx = (t * (7 + mi * 5)) % (width + 260) - 130
+    love.graphics.setColor(0.52, 0.62, 0.64, 0.045)
+    love.graphics.ellipse("fill", mdx, myy, 170, 15)
+    love.graphics.ellipse("fill", width - mdx * 0.7, myy + 5, 150, 13)
   end
 
   -- 5. El niño sentado en la hierba mirando la luna
@@ -3627,8 +3696,31 @@ local function drawMenu()
     love.graphics.circle("fill", fx, fy, ff.size)
   end
 
-  -- 7. Título "SURVIVORS ARENA"
-  local titleY = math.floor(height * 0.10)
+  -- 6b. Viñeta cinematográfica que oscurece los bordes
+  local vb = 115
+  for i = 0, vb, 2 do
+    local f = 1 - i / vb; local a = f * f * 0.42
+    love.graphics.setColor(0.0, 0.01, 0.02, a)
+    love.graphics.rectangle("fill", 0, i, width, 2)
+    love.graphics.setColor(0.0, 0.005, 0.01, f * f * 0.52)
+    love.graphics.rectangle("fill", 0, height - i - 2, width, 2)
+  end
+  local vx = 150
+  for i = 0, vx, 2 do
+    local f = 1 - i / vx; local a = f * f * 0.40
+    love.graphics.setColor(0.0, 0.01, 0.02, a)
+    love.graphics.rectangle("fill", i, 0, 2, height)
+    love.graphics.rectangle("fill", width - i - 2, 0, 2, height)
+  end
+
+  -- 7. Título "SURVIVORS ARENA" con halo esmeralda y leve flotación
+  local titleY = math.floor(height * 0.10) + math.sin(t * 0.8) * 2
+
+  -- Halo de resplandor tras el título
+  for gi = 5, 1, -1 do
+    love.graphics.setColor(0.24, 0.90, 0.46, 0.022 * gi)
+    love.graphics.ellipse("fill", width / 2, titleY + 22, 140 + gi * 40, 20 + gi * 7)
+  end
 
   -- Insignia en forma de diamante esmeralda
   love.graphics.setColor(0.10, 0.25, 0.18, 0.8)
@@ -3702,47 +3794,84 @@ local function drawMenu()
   love.graphics.setColor(0.96, 0.99, 0.96)
   love.graphics.printf("JUGAR AHORA  [Enter]", btnX + 8, btnY + 14, btnW, "center")
 
-  -- 9. Tarjeta de Guía Rápida de Controles (Dispersada, amplia y sin colisiones)
-  local cardW = math.min(520, width - 40)
-  local cardH = 106
+  -- 9. Tarjeta de Guía Rápida de Controles (con iconos y filas)
+  local cardW = math.min(560, width - 40)
+  local cardH = 128
   local cardX = math.floor(width / 2 - cardW / 2)
   local cardY = math.floor(height * 0.44)
 
-  -- Panel translúcido estilizado
-  love.graphics.setColor(0.04, 0.08, 0.07, 0.88)
-  love.graphics.rectangle("fill", cardX, cardY, cardW, cardH, 12, 12)
-  love.graphics.setColor(0.28, 0.55, 0.40, 0.45)
-  love.graphics.rectangle("line", cardX, cardY, cardW, cardH, 12, 12)
+  -- Panel translúcido estilizado con doble borde
+  love.graphics.setColor(0.04, 0.08, 0.07, 0.90)
+  love.graphics.rectangle("fill", cardX, cardY, cardW, cardH, 14, 14)
+  love.graphics.setColor(0.30, 0.58, 0.42, 0.50)
+  love.graphics.rectangle("line", cardX, cardY, cardW, cardH, 14, 14)
+  love.graphics.setColor(0.18, 0.38, 0.28, 0.30)
+  love.graphics.rectangle("line", cardX + 3, cardY + 3, cardW - 6, cardH - 6, 11, 11)
 
-  -- Título de la tarjeta
+  -- Título de la tarjeta con diamantes a los lados
   love.graphics.setFont(game.fonts.body or game.fonts.button)
   love.graphics.setColor(0.48, 0.95, 0.65)
-  love.graphics.printf("GUIA RAPIDA DE SUPERVIVENCIA", cardX, cardY + 9, cardW, "center")
+  love.graphics.printf("GUIA RAPIDA DE SUPERVIVENCIA", cardX, cardY + 10, cardW, "center")
+  local tcx = width / 2
+  love.graphics.polygon("fill", tcx - 150, cardY + 19, tcx - 146, cardY + 15, tcx - 142, cardY + 19, tcx - 146, cardY + 23)
+  love.graphics.polygon("fill", tcx + 142, cardY + 19, tcx + 146, cardY + 15, tcx + 150, cardY + 19, tcx + 146, cardY + 23)
 
   -- Línea divisoria sutil
   love.graphics.setColor(0.20, 0.40, 0.30, 0.35)
-  love.graphics.line(cardX + 20, cardY + 29, cardX + cardW - 20, cardY + 29)
+  love.graphics.line(cardX + 22, cardY + 33, cardX + cardW - 22, cardY + 33)
 
-  -- 3 Filas perfectamente dispersadas sin encimarse
+  -- Filas con icono + etiqueta + descripción
   love.graphics.setFont(game.fonts.small)
+  local rowX, labelX, descX = cardX + 26, cardX + 48, cardX + 268
+  local rows = { cardY + 46, cardY + 72, cardY + 98 }
 
-  -- Fila 1: Movimiento
+  local function rowBg(ry, danger)
+    if danger then love.graphics.setColor(0.18, 0.05, 0.05, 0.35)
+    else love.graphics.setColor(0.08, 0.15, 0.11, 0.35) end
+    love.graphics.rectangle("fill", cardX + 14, ry - 4, cardW - 28, 20, 5, 5)
+  end
+
+  -- Fila 1: Movimiento (icono d-pad)
+  rowBg(rows[1], false)
+  local iy = rows[1] + 6
   love.graphics.setColor(0.45, 0.88, 0.60)
-  love.graphics.print("[ W, A, S, D  /  Joy Izq ]", cardX + 20, cardY + 36)
+  love.graphics.rectangle("fill", rowX - 2, iy - 7, 5, 5, 1, 1)   -- W
+  love.graphics.rectangle("fill", rowX - 9, iy, 5, 5, 1, 1)       -- A
+  love.graphics.rectangle("fill", rowX - 2, iy, 5, 5, 1, 1)       -- S
+  love.graphics.rectangle("fill", rowX + 5, iy, 5, 5, 1, 1)       -- D
+  love.graphics.print("[ W, A, S, D  /  Joy Izq ]", labelX, rows[1])
   love.graphics.setColor(0.88, 0.94, 0.92)
-  love.graphics.print("Mover al personaje", cardX + 225, cardY + 36)
+  love.graphics.print("Mover al personaje", descX, rows[1])
 
-  -- Fila 2: Disparo
+  -- Fila 2: Disparo (icono mira)
+  rowBg(rows[2], false)
+  iy = rows[2] + 6
   love.graphics.setColor(0.45, 0.88, 0.60)
-  love.graphics.print("[ Clic y apuntar  /  Joy Der ]", cardX + 20, cardY + 58)
+  love.graphics.circle("line", rowX, iy, 6)
+  love.graphics.line(rowX, iy - 9, rowX, iy + 9)
+  love.graphics.line(rowX - 9, iy, rowX + 9, iy)
+  love.graphics.print("[ Clic y apuntar  /  Joy Der ]", labelX, rows[2])
   love.graphics.setColor(0.88, 0.94, 0.92)
-  love.graphics.print("Lanzar piedras a los monstruos", cardX + 225, cardY + 58)
+  love.graphics.print("Lanzar piedras a los monstruos", descX, rows[2])
 
-  -- Fila 3: Alerta
+  -- Fila 3: Alerta (icono calavera)
+  rowBg(rows[3], true)
+  iy = rows[3] + 6
   love.graphics.setColor(1.0, 0.45, 0.45)
-  love.graphics.print("[ Alerta de Miedo ]", cardX + 20, cardY + 80)
+  love.graphics.circle("fill", rowX, iy - 1, 6)
+  love.graphics.rectangle("fill", rowX - 4, iy + 3, 8, 4, 1, 1)
+  love.graphics.setColor(0.15, 0.0, 0.0)
+  love.graphics.circle("fill", rowX - 2, iy - 1, 1.7)
+  love.graphics.circle("fill", rowX + 2, iy - 1, 1.7)
+  love.graphics.setColor(1.0, 0.45, 0.45)
+  love.graphics.print("[ Alerta de Miedo ]", labelX, rows[3])
   love.graphics.setColor(1.0, 0.78, 0.78)
-  love.graphics.print("¡No permitas que el miedo llegue al 100%!", cardX + 225, cardY + 80)
+  love.graphics.print("No dejes que el miedo llegue al 100%", descX, rows[3])
+
+  -- 10. Pie temático
+  love.graphics.setFont(game.fonts.small)
+  love.graphics.setColor(0.38, 0.58, 0.46, 0.65)
+  love.graphics.printf("Folklore venezolano   -   Sobrevive hasta el amanecer", 0, cardY + cardH + 18, width, "center")
 end
 
 local function drawGameOver()
