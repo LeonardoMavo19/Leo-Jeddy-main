@@ -5,7 +5,12 @@ function love.conf(t)
   t.window.width = 960
   t.window.height = 640
   t.window.resizable = true
-  t.window.minwidth = 640
-  t.window.minheight = 480
+  t.window.minwidth = 480
+  t.window.minheight = 320
+  t.window.highdpi = true        -- usa la resolución nativa del dispositivo (nítido en móvil)
+  t.window.fullscreen = false    -- en Android/iOS la ventana ya es a pantalla completa
   t.modules.touch = true
+  t.modules.joystick = true
+  -- NOTA (APK): la orientación horizontal se fija en el AndroidManifest.xml
+  -- (android:screenOrientation="landscape") al empaquetar, no desde aquí.
 end

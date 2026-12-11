@@ -1,3 +1,5 @@
+local Audio = require("audio")
+
 local BOSS_LEGENDARY_SKILLS = {
   el_silbon = {
     id = "boss_silbon",
@@ -322,6 +324,28 @@ local function clamp(value, minimum, maximum)
   return math.max(minimum, math.min(value, maximum))
 end
 
+-- === Escalado virtual: diseño de alto fijo, el ancho rellena la pantalla ===
+local DESIGN_H = 640
+local FLOAT_RADIUS = 74  -- radio del joystick táctil flotante (espacio virtual)
+
+local function updateScale()
+  local rw, rh = love.graphics.getDimensions()
+  game.scale = rh / DESIGN_H
+  game.vw = rw / game.scale
+  game.vh = DESIGN_H
+end
+
+-- Dimensiones del lienzo virtual (lo que usa todo el layout)
+local function screenDims()
+  return game.vw or 960, game.vh or DESIGN_H
+end
+
+-- Convierte coordenadas reales de puntero/táctil al espacio virtual
+local function toVirtual(x, y)
+  local s = game.scale or 1
+  return x / s, y / s
+end
+
 local function overlapsCircleRect(x, y, radius, left, top, width, height)
   local closestX = clamp(x, left, left + width)
   local closestY = clamp(y, top, top + height)
@@ -329,7 +353,7 @@ local function overlapsCircleRect(x, y, radius, left, top, width, height)
 end
 
 local function joystickGeometry()
-  local width, height = love.graphics.getDimensions()
+  local width, height = screenDims()
   local radius = math.min(70, height * 0.11)
   local inset = radius + 20
   return inset, width - inset, height - inset, radius
@@ -633,6 +657,7 @@ local function startWave(waveNumber)
     game.maxEnemies = math.min(8, 3 + math.floor(game.wave * 0.7))
   end
   game.spawnTimer = 0.5
+  if isBossWave then Audio.playSfx("bossAppear") else Audio.playSfx("waveStart", 0.6) end
 end
 
 local function triggerWaveUpgrade()
@@ -643,6 +668,7 @@ end
 local function selectUpgrade(index)
   local option = game.upgradeOptions and game.upgradeOptions[index]
   if option then
+    Audio.playSfx("upgrade")
     if option.isBossSkill then
       if option.apply then option.apply(game.player, game) end
       game.defeatedBossReward = nil
@@ -657,7 +683,9 @@ local function selectUpgrade(index)
 end
 
 local function resetGame()
-  local width, height = love.graphics.getDimensions()
+  Audio.playSfx("uiClick")
+  Audio.startMusic()
+  local width, height = screenDims()
   local mapScale = 1.7
   game.worldWidth, game.worldHeight = width * mapScale, height * mapScale
   game.player = {
@@ -1334,6 +1362,7 @@ local function updateGame(dt)
     peb.life = (peb.life or 15) - dt
     local distP = length(player.x - peb.x, player.y - peb.y)
     if distP < 28 then
+      Audio.playSfx("pickup", peb.isGold and 0.8 or 0.45)
       if peb.isGold then
         game.fear = math.max(0, game.fear - 25)
       else
@@ -1367,6 +1396,7 @@ local function updateGame(dt)
     if game.stoneCooldown <= 0 then
       if (player.stones or 0) > 0 then
         player.stones = player.stones - 1
+        Audio.playSfx("throw", 0.5)
         player.throwTimer = 0.28 -- secuencia de lanzamiento (4 cuadros)
         player.aimFacingX = game.aimInput.x
         local count = player.projectileCount or 1
@@ -1498,6 +1528,7 @@ local function updateGame(dt)
         local dmg = stone.isBeastClaw and 2 or 1
         enemy.hp = (enemy.hp or 1) - dmg
         enemy.hitFlash = 0.18
+        Audio.playSfx("hit", 0.55)
 
         -- Gran empuje si es Garra del Cambiaformas
         if stone.isBeastClaw then
@@ -1546,6 +1577,7 @@ local function updateGame(dt)
     end
     if hitEnemyIndex then
       local defeated = game.enemies[hitEnemyIndex]
+      Audio.playSfx("enemyDeath", defeated.isBoss and 1.0 or 0.7)
       if defeated.isBoss then
         game.fear = math.max(0, game.fear - 35)
         game.defeatedBossReward = defeated.bossId
@@ -1579,7 +1611,7 @@ local function updateGame(dt)
 end
 
 local function cameraOffset()
-  local width, height = love.graphics.getDimensions()
+  local width, height = screenDims()
   return clamp(game.player.x - width / 2, 0, math.max(0, game.worldWidth - width)),
     clamp(game.player.y - height / 2, 0, math.max(0, game.worldHeight - height))
 end
@@ -3145,7 +3177,7 @@ end
 
 -- Viñeta cinematográfica de noche profunda en pantalla
 local function drawNightVignette()
-  local width, height = love.graphics.getDimensions()
+  local width, height = screenDims()
   -- Tinte azul noche sutil global
   love.graphics.setColor(0.015, 0.030, 0.060, 0.18)
   love.graphics.rectangle("fill", 0, 0, width, height)
@@ -3169,7 +3201,7 @@ local function drawJoystick(x, y, radius, inputX, inputY, color)
 end
 
 local function drawMinimap()
-  local width, height = love.graphics.getDimensions()
+  local width, height = screenDims()
   local t = game.elapsed or 0
   local mapW = 120
   local aspectRatio = game.worldWidth / math.max(1, game.worldHeight)
@@ -3269,7 +3301,7 @@ local function drawMinimap()
 end
 
 local function drawHud()
-  local width, height = love.graphics.getDimensions()
+  local width, height = screenDims()
   love.graphics.setFont(game.fonts.hud)
   local seconds = math.floor(game.elapsed)
   local timeText = string.format("%02d:%02d", math.floor(seconds / 60), seconds % 60)
@@ -3644,13 +3676,39 @@ local function drawHud()
 
   drawMinimap()
 
-  local leftX, rightX, centerY, radius = joystickGeometry()
-  drawJoystick(leftX, centerY, radius, game.moveInput.x, game.moveInput.y, { 0.35, 0.44, 0.50 })
-  drawJoystick(rightX, centerY, radius, game.aimInput.x, game.aimInput.y, { 0.34, 0.42, 0.32 })
+  if game.isMobile then
+    -- Controles táctiles flotantes: pista en cada esquina + joystick bajo el pulgar
+    local moveCol = { 0.35, 0.44, 0.50 }
+    local aimCol = { 0.34, 0.42, 0.32 }
+    local hintY = height - FLOAT_RADIUS - 24
+    local leftHintX, rightHintX = FLOAT_RADIUS + 24, width - FLOAT_RADIUS - 24
+    if not game.leftTouch then
+      love.graphics.setColor(moveCol[1], moveCol[2], moveCol[3], 0.12)
+      love.graphics.circle("line", leftHintX, hintY, FLOAT_RADIUS)
+      love.graphics.setColor(1, 1, 1, 0.10)
+      love.graphics.printf("MOVER", leftHintX - 40, hintY - 7, 80, "center")
+    end
+    if not game.rightTouch then
+      love.graphics.setColor(aimCol[1], aimCol[2], aimCol[3], 0.12)
+      love.graphics.circle("line", rightHintX, hintY, FLOAT_RADIUS)
+      love.graphics.setColor(1, 1, 1, 0.10)
+      love.graphics.printf("APUNTAR", rightHintX - 45, hintY - 7, 90, "center")
+    end
+    if game.leftTouch then
+      drawJoystick(game.leftTouch.cx, game.leftTouch.cy, FLOAT_RADIUS, game.leftTouch.x, game.leftTouch.y, moveCol)
+    end
+    if game.rightTouch then
+      drawJoystick(game.rightTouch.cx, game.rightTouch.cy, FLOAT_RADIUS, game.rightTouch.x, game.rightTouch.y, aimCol)
+    end
+  else
+    local leftX, rightX, centerY, radius = joystickGeometry()
+    drawJoystick(leftX, centerY, radius, game.moveInput.x, game.moveInput.y, { 0.35, 0.44, 0.50 })
+    drawJoystick(rightX, centerY, radius, game.aimInput.x, game.aimInput.y, { 0.34, 0.42, 0.32 })
+  end
 end
 
 local function menuPlayButtonRect()
-  local width, height = love.graphics.getDimensions()
+  local width, height = screenDims()
   local btnW = 240
   local btnH = 46
   local btnX = math.floor(width / 2 - btnW / 2)
@@ -3785,7 +3843,7 @@ local function drawSittingPlayer(x, y, scale)
 end
 
 local function drawMenu()
-  local width, height = love.graphics.getDimensions()
+  local width, height = screenDims()
   local t = game.menuTime or 0
   local mx, my = love.mouse.getPosition()
 
@@ -4133,7 +4191,7 @@ local function drawMenu()
 end
 
 local function drawGameOver()
-  local width, height = love.graphics.getDimensions()
+  local width, height = screenDims()
   love.graphics.setColor(0, 0, 0, 0.74)
   love.graphics.rectangle("fill", 0, 0, width, height)
 
@@ -4211,7 +4269,7 @@ local function drawGameOver()
 end
 
 local function upgradeCardRect(index)
-  local width, height = love.graphics.getDimensions()
+  local width, height = screenDims()
   local cardW = math.min(224, math.floor((width - 70) / 3))
   local cardH = math.min(310, math.floor(height * 0.58))
   local gap = 16
@@ -4425,7 +4483,7 @@ local function drawUpgradeIcon(id, cx, cy, col)
 end
 
 local function drawUpgradeMenu()
-  local width, height = love.graphics.getDimensions()
+  local width, height = screenDims()
   local mx, my = love.mouse.getPosition()
 
   -- 1. Capa de velo semitransparente sobre la batalla congelada
@@ -4614,6 +4672,9 @@ end
 function love.load()
   love.graphics.setDefaultFilter("nearest", "nearest")
   love.math.setRandomSeed(os.time())
+  local osname = love.system and love.system.getOS() or "Unknown"
+  game.isMobile = (osname == "Android" or osname == "iOS")
+  updateScale()
   game.fonts = {
     hero = love.graphics.newFont(34),
     title = love.graphics.newFont(26),
@@ -4623,6 +4684,12 @@ function love.load()
     small = love.graphics.newFont(13),
     badge = love.graphics.newFont(11),
   }
+  -- Filtro suave en las fuentes para que escalen nítidas (los sprites siguen en nearest)
+  for _, f in pairs(game.fonts) do f:setFilter("linear", "linear") end
+
+  -- Audio procedural (efectos + música ambiental en bucle)
+  Audio.init()
+  Audio.startMusic()
 
   -- Sprites pixel-art del jugador: idle + caminar (6) + lanzar (4)
   game.playerSprites = nil
@@ -4698,26 +4765,52 @@ function love.load()
 end
 
 function love.update(dt)
+  updateScale()
   if game.state == "playing" then
     updateGame(dt)
   else
     game.menuTime = (game.menuTime or 0) + dt
   end
+
+  -- Reacciones de audio centralizadas (daño, miedo alto, game over)
+  local f = game.fear or 0
+  local pf = game._audioFear or 0
+  if f > pf + 0.5 then
+    Audio.playSfx("playerHurt", math.min(0.85, 0.45 + (f - pf) * 0.02))
+    if f >= 88 then Audio.playSfx("fearPulse", 0.55) end
+  end
+  game._audioFear = f
+  if game.state == "gameover" then
+    if not game._overPlayed then
+      game._overPlayed = true
+      Audio.playSfx("gameOver", 0.9)
+    end
+  else
+    game._overPlayed = false
+  end
+end
+
+function love.resize()
+  updateScale()
 end
 
 function love.draw()
+  updateScale()
+  love.graphics.push()
+  love.graphics.scale(game.scale or 1)
   if game.state == "menu" then
     drawMenu()
-    return
+  else
+    drawWorld()
+    drawNightVignette()
+    drawHud()
+    if game.state == "upgrade" then
+      drawUpgradeMenu()
+    elseif game.state == "gameover" then
+      drawGameOver()
+    end
   end
-  drawWorld()
-  drawNightVignette()
-  drawHud()
-  if game.state == "upgrade" then
-    drawUpgradeMenu()
-  elseif game.state == "gameover" then
-    drawGameOver()
-  end
+  love.graphics.pop()
 end
 
 function love.keypressed(key)
@@ -4739,8 +4832,10 @@ function love.keypressed(key)
 end
 
 function love.mousepressed(x, y, button)
+  if game.isMobile then return end          -- en móvil mandan los eventos táctiles
   if button ~= 1 and button ~= 2 then return end
-  local width, height = love.graphics.getDimensions()
+  x, y = toVirtual(x, y)
+  local width, height = screenDims()
   if game.state == "menu" and button == 1 then
     local btnX, btnY, btnW, btnH = menuPlayButtonRect()
     if isInsideRect(x, y, btnX, btnY, btnW, btnH) then
@@ -4777,6 +4872,8 @@ function love.mousepressed(x, y, button)
 end
 
 function love.mousemoved(x, y)
+  if game.isMobile then return end
+  x, y = toVirtual(x, y)
   local button = game.activeMouseButton
   local joystick = button and game.mouseJoysticks[button]
   if game.state ~= "playing" or not joystick then return end
@@ -4801,8 +4898,8 @@ function love.mousereleased(_, _, button)
 end
 
 function love.touchpressed(id, x, y)
-  local width, height = love.graphics.getDimensions()
-  local screenX, screenY = x, y
+  local screenX, screenY = toVirtual(x, y)
+  local width, height = screenDims()
   if game.state == "menu" then
     local btnX, btnY, btnW, btnH = menuPlayButtonRect()
     if isInsideRect(screenX, screenY, btnX, btnY, btnW, btnH) then
@@ -4825,14 +4922,10 @@ function love.touchpressed(id, x, y)
     return
   end
 
-  local leftX, rightX, centerY, radius = joystickGeometry()
-  local leftDistance = length(screenX - leftX, screenY - centerY)
-  local rightDistance = length(screenX - rightX, screenY - centerY)
-  if math.min(leftDistance, rightDistance) > radius * 1.25 then return end
-  local side = leftDistance <= rightDistance and "left" or "right"
-  local centerX = side == "left" and leftX or rightX
-  local inputX, inputY = joystickValue(screenX, screenY, centerX, centerY, radius)
-  local touch = { side = side, x = inputX, y = inputY }
+  -- Joystick flotante: la mitad de pantalla decide el lado y aparece bajo el pulgar
+  local side = screenX < width / 2 and "left" or "right"
+  if game[side .. "Touch"] then return end     -- ese pulgar ya está en uso
+  local touch = { side = side, cx = screenX, cy = screenY, x = 0, y = 0 }
   game.touches[id] = touch
   game[side .. "Touch"] = touch
   refreshJoystickInput(side)
@@ -4841,9 +4934,8 @@ end
 function love.touchmoved(id, x, y)
   local touch = game.touches[id]
   if not touch then return end
-  local leftX, rightX, centerY, radius = joystickGeometry()
-  local centerX = touch.side == "left" and leftX or rightX
-  touch.x, touch.y = joystickValue(x, y, centerX, centerY, radius)
+  local vx, vy = toVirtual(x, y)
+  touch.x, touch.y = joystickValue(vx, vy, touch.cx, touch.cy, FLOAT_RADIUS)
   refreshJoystickInput(touch.side)
 end
 
