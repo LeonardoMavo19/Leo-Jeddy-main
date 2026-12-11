@@ -58,12 +58,13 @@ local function buildSfx()
     return (nz() * 0.6 + sine(95, t) * 0.5) * e * 0.6
   end)
 
-  -- Rugido corto del monstruo al ser golpeado
-  S.roar = build(0.18, function(t)
-    local e = math.exp(-t * 15) * fin(t, 0.002)
-    local growl = 0.6 + 0.4 * math.sin(TAU * 42 * t)
-    local f = 108 - 22 * (t / 0.18)
-    return (saw(f, t) * 0.42 + nz() * 0.5) * growl * e * 0.5
+  -- Rugido/gruñido del monstruo al ser golpeado (rango audible en altavoces pequeños)
+  S.roar = build(0.22, function(t)
+    local e = math.exp(-t * 11) * fin(t, 0.002)
+    local growl = 0.55 + 0.45 * math.sin(TAU * 38 * t) -- textura de gruñido "rrr"
+    local f = 240 - 70 * (t / 0.22)                    -- cae de 240 a 170 Hz
+    local body = saw(f, t) * 0.40 + sine(f, t) * 0.35 + sine(2 * f, t) * 0.15
+    return (body * growl + nz() * 0.28 * growl) * e * 0.72
   end)
 
   -- Monstruo derrotado: tono que cae + puff
@@ -239,12 +240,40 @@ local function buildMusic()
   return src
 end
 
+-- ===================== AMBIENTE DE BOSQUE (partida) =====================
+-- Lecho suave: viento filtrado con rachas, grillos tenues y un zumbido grave.
+-- Sin melodía, para que no distraiga del juego.
+local function buildAmbience()
+  local dur, rate = 16.0, 16000
+  local n = math.floor(dur * rate)
+  local sd = love.sound.newSoundData(n, rate, 16, 1)
+  local lp, lp2 = 0, 0
+  for i = 0, n - 1 do
+    local t = i / rate
+    local white = nz()
+    lp = lp + (white - lp) * 0.05       -- viento (paso-bajo)
+    lp2 = lp2 + (white - lp2) * 0.018   -- brisa grave
+    local windAmp = 0.30 + 0.18 * math.sin(TAU * (1 / 8) * t) -- rachas (2 por bucle)
+    local wind = (lp * 0.45 + lp2 * 0.9) * windAmp
+    -- Grillos: trinos agudos y tenues
+    local cri = math.sin(TAU * 4300 * t) * ((math.sin(TAU * 24 * t) > 0.45) and 1 or 0) * 0.018
+      + math.sin(TAU * 5600 * t) * ((math.sin(TAU * 19 * t + 1.0) > 0.55) and 1 or 0) * 0.012
+    -- Zumbido grave muy sutil (calidez del bosque)
+    local hum = math.sin(TAU * 55 * t) * 0.035 * (0.6 + 0.4 * math.sin(TAU * (1 / 16) * t))
+    sd:setSample(i, clampv(wind + cri + hum))
+  end
+  local src = love.audio.newSource(sd, "static")
+  src:setLooping(true)
+  return src
+end
+
 -- ===================== API =====================
 function Audio.init()
   if Audio.ready then return end
   local ok = pcall(function()
     Audio.sfx = buildSfx()
     Audio.music = buildMusic()
+    Audio.ambience = buildAmbience()
   end)
   Audio.ready = ok and true or false
 end
@@ -252,19 +281,40 @@ end
 local function musicGain()
   return Audio.musicVol * Audio.master * (Audio.muted and 0 or 1)
 end
+local function ambGain()
+  return Audio.musicVol * 0.9 * Audio.master * (Audio.muted and 0 or 1)
+end
 
 function Audio.applyMusicVol()
   if Audio.music then Audio.music:setVolume(musicGain()) end
+  if Audio.ambience then Audio.ambience:setVolume(ambGain()) end
 end
 
-function Audio.startMusic()
-  if not Audio.ready or not Audio.music then return end
-  Audio.applyMusicVol()
-  if not Audio.music:isPlaying() then Audio.music:play() end
+-- Cambia la capa de fondo: "menu" (música melódica) o "game" (bosque suave)
+function Audio.setScene(scene)
+  Audio.scene = scene
+  if not Audio.ready then return end
+  if scene == "game" then
+    if Audio.music then Audio.music:stop() end
+    if Audio.ambience then
+      Audio.ambience:setVolume(ambGain())
+      if not Audio.ambience:isPlaying() then Audio.ambience:play() end
+    end
+  else
+    if Audio.ambience then Audio.ambience:stop() end
+    if Audio.music then
+      Audio.music:setVolume(musicGain())
+      if not Audio.music:isPlaying() then Audio.music:play() end
+    end
+  end
 end
+
+-- Compatibilidad: arrancar la música del menú
+function Audio.startMusic() Audio.setScene("menu") end
 
 function Audio.stopMusic()
   if Audio.music then Audio.music:stop() end
+  if Audio.ambience then Audio.ambience:stop() end
 end
 
 function Audio.playSfx(name, vol)

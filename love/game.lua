@@ -684,7 +684,7 @@ end
 
 local function resetGame()
   Audio.playSfx("uiClick")
-  Audio.startMusic()
+  Audio.setScene("game")  -- al jugar: quita la música del menú y pone el bosque suave
   local width, height = screenDims()
   local mapScale = 1.7
   game.worldWidth, game.worldHeight = width * mapScale, height * mapScale
@@ -1528,7 +1528,7 @@ local function updateGame(dt)
         local dmg = stone.isBeastClaw and 2 or 1
         enemy.hp = (enemy.hp or 1) - dmg
         enemy.hitFlash = 0.18
-        Audio.playSfx("roar", 0.5)
+        Audio.playSfx("roar", 0.7)
 
         -- Gran empuje si es Garra del Cambiaformas
         if stone.isBeastClaw then
@@ -3781,23 +3781,24 @@ local function drawSittingPlayer(x, y, scale)
   love.graphics.setColor(0.92, 0.88, 0.80)
   love.graphics.line(16 * s, -6 * s, 20 * s, -5 * s)
 
-  -- Torso inclinado descansando cómodamente
-  love.graphics.setColor(0.18, 0.40, 0.26)
+  -- Torso con franelilla (camiseta sin mangas) clara
+  love.graphics.setColor(0.70, 0.73, 0.76)
   love.graphics.rectangle("fill", -10 * s, -28 * s, 16 * s, 18 * s, 4 * s, 4 * s)
-  love.graphics.setColor(0.26, 0.54, 0.36)
+  love.graphics.setColor(0.86, 0.89, 0.92)
   love.graphics.rectangle("fill", -8 * s, -27 * s, 13 * s, 16 * s, 3 * s, 3 * s)
+  -- Hombros desnudos a los lados (la franelilla no tiene mangas)
+  love.graphics.setColor(0.86, 0.62, 0.44)
+  love.graphics.rectangle("fill", -10 * s, -26 * s, 3.5 * s, 7 * s, 2 * s, 2 * s)
+  love.graphics.rectangle("fill", 2.5 * s, -26 * s, 3.5 * s, 7 * s, 2 * s, 2 * s)
 
-  -- Brazo izquierdo apoyado detrás en el suelo
-  love.graphics.setColor(0.18, 0.40, 0.26)
-  love.graphics.line(-7 * s, -23 * s, -13 * s, -4 * s)
+  -- Brazos DESNUDOS (apoyados en el suelo y sobre la rodilla)
+  love.graphics.setLineWidth(2.4)
   love.graphics.setColor(0.88, 0.65, 0.46)
+  love.graphics.line(-8 * s, -23 * s, -13 * s, -4 * s)
   love.graphics.circle("fill", -13 * s, -3 * s, 2.8 * s)
-
-  -- Brazo derecho apoyado sobre la rodilla
-  love.graphics.setColor(0.18, 0.40, 0.26)
-  love.graphics.line(1 * s, -23 * s, 7 * s, -11 * s)
-  love.graphics.setColor(0.88, 0.65, 0.46)
+  love.graphics.line(2 * s, -23 * s, 7 * s, -11 * s)
   love.graphics.circle("fill", 7 * s, -11 * s, 2.8 * s)
+  love.graphics.setLineWidth(1)
 
   -- Pañuelo rojo en el cuello
   love.graphics.setColor(0.80, 0.22, 0.20)
@@ -3990,10 +3991,6 @@ local function drawMenu()
   drawTree({ x = width - 45, y = groundY + 25, scale = 1.35 })
   drawTree({ x = width - 120, y = groundY + 18, scale = 1.0 })
 
-  -- Colina suave donde descansa el niño
-  love.graphics.setColor(0.045, 0.085, 0.065)
-  love.graphics.ellipse("fill", width * 0.16, groundY + 20, 110, 32)
-
   -- Briznas de hierba iluminadas
   love.graphics.setColor(0.10, 0.18, 0.14, 0.5)
   for gx = 20, width - 20, 28 do
@@ -4071,12 +4068,12 @@ local function drawMenu()
   -- Sombra proyectada del título
   love.graphics.setFont(game.fonts.hero or game.fonts.title)
   love.graphics.setColor(0.01, 0.02, 0.04, 0.95)
-  love.graphics.printf("SURVIVORS ARENA", 0, titleY + 3, width, "center")
-  love.graphics.printf("SURVIVORS ARENA", 2, titleY + 2, width, "center")
+  love.graphics.printf("Yefferson José", 0, titleY + 3, width, "center")
+  love.graphics.printf("Yefferson José", 2, titleY + 2, width, "center")
 
   -- Título en Verde Esmeralda resplandeciente
   love.graphics.setColor(0.48, 0.95, 0.62)
-  love.graphics.printf("SURVIVORS ARENA", 0, titleY, width, "center")
+  love.graphics.printf("Yefferson José", 0, titleY, width, "center")
 
   -- Cápsula del subtítulo
   local subW = 280
@@ -4095,7 +4092,7 @@ local function drawMenu()
 
   love.graphics.setFont(game.fonts.badge or game.fonts.small)
   love.graphics.setColor(0.85, 0.94, 0.90)
-  love.graphics.printf("NOCHE EN EL BOSQUE MALDITO", subX, subY + 6, subW, "center")
+  love.graphics.printf("¿Sueños o no?", subX, subY + 6, subW, "center")
 
   -- 8. Botón Principal "JUGAR AHORA"
   local btnX, btnY, btnW, btnH = menuPlayButtonRect()
@@ -4126,12 +4123,13 @@ local function drawMenu()
   love.graphics.setColor(triColor[1], triColor[2], triColor[3])
   love.graphics.polygon("fill", btnX + 44, btnY + 16, btnX + 44, btnY + 30, btnX + 57, btnY + 23)
 
-  -- Texto del botón
+  -- Texto del botón (sin "[Enter]" en móvil)
+  local playLabel = game.isMobile and "JUGAR AHORA" or "JUGAR AHORA  [Enter]"
   love.graphics.setFont(game.fonts.button)
   love.graphics.setColor(0.03, 0.08, 0.05, 0.85)
-  love.graphics.printf("JUGAR AHORA  [Enter]", btnX + 8, btnY + 15, btnW, "center")
+  love.graphics.printf(playLabel, btnX + 8, btnY + 15, btnW, "center")
   love.graphics.setColor(0.96, 0.99, 0.96)
-  love.graphics.printf("JUGAR AHORA  [Enter]", btnX + 8, btnY + 14, btnW, "center")
+  love.graphics.printf(playLabel, btnX + 8, btnY + 14, btnW, "center")
 
   -- 9. Tarjeta de Guía Rápida de Controles (con iconos y filas)
   local cardW = math.min(560, width - 40)
@@ -4178,7 +4176,7 @@ local function drawMenu()
   love.graphics.rectangle("fill", rowX - 9, iy, 5, 5, 1, 1)       -- A
   love.graphics.rectangle("fill", rowX - 2, iy, 5, 5, 1, 1)       -- S
   love.graphics.rectangle("fill", rowX + 5, iy, 5, 5, 1, 1)       -- D
-  love.graphics.print("[ W, A, S, D  /  Joy Izq ]", labelX, rows[1])
+  love.graphics.print(game.isMobile and "[ Joystick izquierdo ]" or "[ W, A, S, D  /  Joy Izq ]", labelX, rows[1])
   love.graphics.setColor(0.88, 0.94, 0.92)
   love.graphics.print("Mover al personaje", descX, rows[1])
 
@@ -4189,7 +4187,7 @@ local function drawMenu()
   love.graphics.circle("line", rowX, iy, 6)
   love.graphics.line(rowX, iy - 9, rowX, iy + 9)
   love.graphics.line(rowX - 9, iy, rowX + 9, iy)
-  love.graphics.print("[ Clic y apuntar  /  Joy Der ]", labelX, rows[2])
+  love.graphics.print(game.isMobile and "[ Joystick derecho ]" or "[ Clic y apuntar  /  Joy Der ]", labelX, rows[2])
   love.graphics.setColor(0.88, 0.94, 0.92)
   love.graphics.print("Lanzar piedras a los monstruos", descX, rows[2])
 
@@ -4207,10 +4205,6 @@ local function drawMenu()
   love.graphics.setColor(1.0, 0.78, 0.78)
   love.graphics.print("No dejes que el miedo llegue al 100%", descX, rows[3])
 
-  -- 10. Pie temático
-  love.graphics.setFont(game.fonts.small)
-  love.graphics.setColor(0.38, 0.58, 0.46, 0.65)
-  love.graphics.printf("Folklore venezolano   -   Sobrevive hasta el amanecer", 0, cardY + cardH + 18, width, "center")
 end
 
 local function drawGameOver()
@@ -4712,7 +4706,7 @@ function love.load()
 
   -- Audio procedural (efectos + música ambiental en bucle)
   Audio.init()
-  Audio.startMusic()
+  Audio.setScene("menu")
 
   -- Sprites pixel-art del jugador: idle + caminar (6) + lanzar (4)
   game.playerSprites = nil
@@ -4850,7 +4844,7 @@ function love.keypressed(key)
       selectUpgrade(3)
     end
   elseif key == "escape" then
-    if game.state == "playing" then game.state = "menu" else love.event.quit() end
+    if game.state == "playing" then game.state = "menu"; Audio.setScene("menu") else love.event.quit() end
   end
 end
 
