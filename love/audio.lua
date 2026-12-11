@@ -24,6 +24,7 @@ end
 local function sine(f, t) return math.sin(TAU * f * t) end
 local function squ(f, t) return math.sin(TAU * f * t) >= 0 and 1 or -1 end
 local function tri(f, t) local x = f * t; return 2 * math.abs(2 * (x - math.floor(x + 0.5))) - 1 end
+local function saw(f, t) local x = f * t; return 2 * (x - math.floor(x + 0.5)) end
 local function nz() return love.math.random() * 2 - 1 end
 
 -- Pequeño fundido de entrada para evitar clics
@@ -51,10 +52,18 @@ local function buildSfx()
     return (tri(f, t) * 0.6 + nz() * 0.15 * math.exp(-t * 30)) * e * 0.5
   end)
 
-  -- Impacto de piedra en monstruo
+  -- Impacto de piedra en monstruo (gruñido/rugido breve)
   S.hit = build(0.10, function(t)
     local e = math.exp(-t * 38) * fin(t, 0.002)
     return (nz() * 0.6 + sine(95, t) * 0.5) * e * 0.6
+  end)
+
+  -- Rugido corto del monstruo al ser golpeado
+  S.roar = build(0.18, function(t)
+    local e = math.exp(-t * 15) * fin(t, 0.002)
+    local growl = 0.6 + 0.4 * math.sin(TAU * 42 * t)
+    local f = 108 - 22 * (t / 0.18)
+    return (saw(f, t) * 0.42 + nz() * 0.5) * growl * e * 0.5
   end)
 
   -- Monstruo derrotado: tono que cae + puff
@@ -119,6 +128,81 @@ local function buildSfx()
     local f = (t < 0.07) and 1046 or 1568
     local lt = (t < 0.07) and t or (t - 0.07)
     return sine(f, lt) * math.exp(-lt * 12) * fin(lt, 0.003) * 0.35
+  end)
+
+  -- ===== SONIDOS DE JEFE (leyendas venezolanas) =====
+
+  -- EL SILBÓN: su mítico silbido en escala do-re-mi-fa-sol-la-si
+  -- (sube hasta el fa y sigue hasta el si). Silbido puro con vibrato y aire.
+  S.boss_silbon = build(1.55, function(t)
+    local notes = { 523, 587, 659, 698, 784, 880, 988 } -- do re mi fa sol la si
+    local nl = 1.55 / 7
+    local idx = math.min(7, math.floor(t / nl) + 1)
+    local lt = t - (idx - 1) * nl
+    local f = notes[idx] * (1 + 0.012 * math.sin(TAU * 5.5 * t)) -- vibrato de silbido
+    local env = math.min(1, lt / 0.02) * math.min(1, (nl - lt) / 0.035)
+    local body = math.sin(TAU * f * t) * 0.72 + math.sin(TAU * 2 * f * t) * 0.06
+    local breath = nz() * 0.03 * env
+    return (body * env + breath) * 0.5
+  end)
+
+  -- LA LLORONA: alarido largo y agudo, mitad llanto mitad grito, con sollozo
+  S.boss_llorona = build(1.55, function(t)
+    local dur = 1.55
+    local prog = t / dur
+    local glide = 300 + 300 * math.sin(math.pi * prog) -- arco: sube y vuelve a bajar
+    local sob = 1 + 0.035 * math.sin(TAU * 6.5 * t)
+    local f = glide * sob
+    local voice = math.sin(TAU * f * t) * 0.55 + math.sin(TAU * 2 * f * t) * 0.22
+      + math.sin(TAU * 3 * f * t) * 0.10
+    local eerie = math.sin(TAU * f * 1.012 * t) * 0.14 -- batido inquietante
+    local trem = 0.78 + 0.22 * math.sin(TAU * 6.5 * t) -- sollozo
+    local env = math.min(1, t / 0.1) * math.min(1, (dur - t) / 0.35)
+    return (voice * trem + eerie + nz() * 0.035) * env * 0.5
+  end)
+
+  -- EL CAMBIAFORMAS: rugido grave y feroz de bestia
+  S.boss_cambiaformas = build(1.2, function(t)
+    local dur = 1.2
+    local f = 78 + 34 * math.sin(math.pi * (t / dur))
+    local growl = 0.55 + 0.45 * math.sin(TAU * 27 * t)
+    local body = (saw(f, t) * 0.5 + math.sin(TAU * f * t) * 0.3) * growl
+    local env = math.min(1, t / 0.04) * math.min(1, (dur - t) / 0.3)
+    return (body + nz() * 0.35 * growl) * env * 0.6
+  end)
+
+  -- LOS DUENDES: risitas traviesas "hi-hi-hi"
+  S.boss_duendes = build(1.1, function(t)
+    local gate = (math.sin(TAU * 7 * t) > 0.1) and 1 or 0.12
+    local hop = math.floor((t * 7) % 3)
+    local f = 760 + hop * 140 + 40 * math.sin(TAU * 12 * t)
+    local body = math.sin(TAU * f * t) * 0.5 + tri(f, t) * 0.18
+    local env = math.min(1, t / 0.03) * math.min(1, (1.1 - t) / 0.2)
+    return body * gate * env * 0.42
+  end)
+
+  -- LAS ÁNIMAS: coro de almas en pena con un tañido de campana
+  S.boss_animas = build(1.5, function(t)
+    local dur = 1.5
+    local vib = 1 + 0.01 * math.sin(TAU * 4.5 * t)
+    local voices = (math.sin(TAU * 220 * vib * t) + math.sin(TAU * 261.6 * vib * t) * 0.9
+      + math.sin(TAU * 329.6 * vib * t) * 0.8 + math.sin(TAU * 219 * t) * 0.5) * 0.17
+    local bell = math.sin(TAU * 880 * t) * math.exp(-t * 2.2) * 0.14
+      + math.sin(TAU * 1318 * t) * math.exp(-t * 3) * 0.07
+    local env = math.min(1, t / 0.25) * math.min(1, (dur - t) / 0.4)
+    return (voices + bell + nz() * 0.02) * env * 0.5
+  end)
+
+  -- LAS BRUJAS: carcajada descendente "ja-ja-ja" con chillido
+  S.boss_brujas = build(1.2, function(t)
+    local dur = 1.2
+    local prog = t / dur
+    local gate = (math.sin(TAU * 6 * t) > 0) and 1 or 0.1
+    local f = (520 - 180 * prog) * (1 + 0.05 * math.sin(TAU * 7.5 * t))
+    local nasal = math.sin(TAU * f * t) * 0.4 + squ(f, t) * 0.12 + math.sin(TAU * 2.5 * f * t) * 0.08
+    local shrill = math.sin(TAU * (1400 + 400 * prog) * t) * 0.05
+    local env = math.min(1, t / 0.03) * math.min(1, (dur - t) / 0.2)
+    return (nasal * gate + shrill) * env * 0.45
   end)
 
   return S
@@ -190,6 +274,20 @@ function Audio.playSfx(name, vol)
   local s = base:clone()
   s:setVolume((vol or 1) * Audio.sfxVol * Audio.master)
   s:play()
+end
+
+-- Sonido característico de cada jefe (por id de VENEZUELAN_BOSSES)
+local BOSS_SFX = {
+  el_silbon = "boss_silbon",
+  la_llorona = "boss_llorona",
+  el_cabron = "boss_cambiaformas",
+  duendes = "boss_duendes",
+  las_animas = "boss_animas",
+  brujas = "boss_brujas",
+}
+
+function Audio.playBoss(id)
+  Audio.playSfx(BOSS_SFX[id] or "bossAppear", 0.95)
 end
 
 -- Controles para los ajustes (se usarán en el menú de pausa)

@@ -657,7 +657,7 @@ local function startWave(waveNumber)
     game.maxEnemies = math.min(8, 3 + math.floor(game.wave * 0.7))
   end
   game.spawnTimer = 0.5
-  if isBossWave then Audio.playSfx("bossAppear") else Audio.playSfx("waveStart", 0.6) end
+  if isBossWave then Audio.playBoss(game.currentBossData and game.currentBossData.id) else Audio.playSfx("waveStart", 0.6) end
 end
 
 local function triggerWaveUpgrade()
@@ -1528,7 +1528,7 @@ local function updateGame(dt)
         local dmg = stone.isBeastClaw and 2 or 1
         enemy.hp = (enemy.hp or 1) - dmg
         enemy.hitFlash = 0.18
-        Audio.playSfx("hit", 0.55)
+        Audio.playSfx("roar", 0.5)
 
         -- Gran empuje si es Garra del Cambiaformas
         if stone.isBeastClaw then
@@ -3481,19 +3481,42 @@ local function drawHud()
     end
   end
   if #activeBossSkills > 0 then
-    local bShelfX = width - 170
+    local titleFont = game.fonts.badge or game.fonts.small
+    local nameFont = game.fonts.small
+    local title = "HABILIDADES ANCESTRALES"
+    local rowH, pad = 18, 10
+    -- La caja se ajusta al texto más ancho (título o nombres) para no cortarlo
+    local boxW = titleFont:getWidth(title) + pad * 2
+    for _, bskId in ipairs(activeBossSkills) do
+      local w = nameFont:getWidth(bskId:gsub("boss_", ""):upper()) + pad + 24
+      if w > boxW then boxW = w end
+    end
+    local boxH = 26 + #activeBossSkills * rowH + 6
+    local bShelfX = width - boxW - 14
     local bShelfY = 88
-    love.graphics.setColor(0.06, 0.08, 0.10, 0.85)
-    love.graphics.rectangle("fill", bShelfX, bShelfY, 154, 24 + #activeBossSkills * 20, 8, 8)
-    love.graphics.setColor(1.0, 0.84, 0.25, 0.75)
-    love.graphics.rectangle("line", bShelfX, bShelfY, 154, 24 + #activeBossSkills * 20, 8, 8)
-    love.graphics.setFont(game.fonts.badge or game.fonts.small)
-    love.graphics.setColor(1.0, 0.88, 0.35)
-    love.graphics.print("HABILIDADES ANCESTRALES", bShelfX + 8, bShelfY + 6)
+    -- Panel con sombra sutil
+    love.graphics.setColor(0, 0, 0, 0.30)
+    love.graphics.rectangle("fill", bShelfX + 2, bShelfY + 3, boxW, boxH, 8, 8)
+    love.graphics.setColor(0.06, 0.07, 0.10, 0.90)
+    love.graphics.rectangle("fill", bShelfX, bShelfY, boxW, boxH, 8, 8)
+    love.graphics.setColor(1.0, 0.84, 0.25, 0.55)
+    love.graphics.rectangle("line", bShelfX, bShelfY, boxW, boxH, 8, 8)
+    -- Título
+    love.graphics.setFont(titleFont)
+    love.graphics.setColor(1.0, 0.88, 0.40)
+    love.graphics.print(title, bShelfX + pad, bShelfY + 7)
+    -- Separador dorado
+    love.graphics.setColor(1.0, 0.84, 0.25, 0.28)
+    love.graphics.rectangle("fill", bShelfX + pad, bShelfY + 22, boxW - pad * 2, 1)
+    -- Habilidades: rombo dorado dibujado (sin glifo faltante) + nombre
+    love.graphics.setFont(nameFont)
     for bsi, bskId in ipairs(activeBossSkills) do
-      local bName = bskId:gsub("boss_", ""):upper()
-      love.graphics.setColor(0.85, 0.92, 0.95)
-      love.graphics.print("✦ " .. bName, bShelfX + 12, bShelfY + 8 + bsi * 18)
+      local ry = bShelfY + 26 + (bsi - 1) * rowH + rowH / 2
+      local dx = bShelfX + pad + 4
+      love.graphics.setColor(1.0, 0.82, 0.30)
+      love.graphics.polygon("fill", dx, ry - 4, dx + 4, ry, dx, ry + 4, dx - 4, ry)
+      love.graphics.setColor(0.90, 0.95, 0.98)
+      love.graphics.print(bskId:gsub("boss_", ""):upper(), bShelfX + pad + 14, ry - 7)
     end
   end
 
