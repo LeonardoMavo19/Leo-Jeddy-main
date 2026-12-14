@@ -81,6 +81,21 @@ local BOSS_LEGENDARY_SKILLS = {
   },
 }
 
+-- =============================================================================
+-- HABILIDADES ACTIVAS CON BOTÓN Y RECARGA (más fuerte = más recarga)
+-- =============================================================================
+local ABILITY_DEFS = {
+  { key = "silbon",  bossId = "el_silbon",  name = "Silbón",       color = { 0.96, 0.85, 0.35 }, cooldown = 14 },
+  { key = "llorona", bossId = "la_llorona", name = "Llorona",      color = { 0.45, 0.85, 1.00 }, cooldown = 11 },
+  { key = "cabron",  bossId = "el_cabron",  name = "Cambiaformas", color = { 1.00, 0.35, 0.28 }, cooldown = 10 },
+  { key = "duendes", bossId = "duendes",    name = "Duendes",      color = { 0.48, 0.95, 0.45 }, cooldown = 7  },
+  { key = "animas",  bossId = "las_animas", name = "Ánimas",       color = { 1.00, 0.95, 0.60 }, cooldown = 9  },
+  { key = "brujas",  bossId = "brujas",     name = "Brujas",       color = { 0.88, 0.48, 0.98 }, cooldown = 8  },
+}
+local ABILITY_BY_KEY, ABILITY_KEY_BY_BOSS = {}, {}
+for _, d in ipairs(ABILITY_DEFS) do ABILITY_BY_KEY[d.key] = d; ABILITY_KEY_BY_BOSS[d.bossId] = d.key end
+local STARTER_ABILITIES = { "silbon", "llorona", "animas" }   -- desbloqueadas y equipadas al empezar
+
 local UPGRADE_CATALOG = {
   {
     id = "morral_ampliado",
@@ -357,6 +372,26 @@ local function joystickGeometry()
   local radius = math.min(70, height * 0.11)
   local inset = radius + 20
   return inset, width - inset, height - inset, radius
+end
+
+-- Centro de reposo del joystick derecho (flotante en móvil, fijo en PC)
+local function rightStickRef()
+  local width, height = screenDims()
+  if game.isMobile then
+    return width - FLOAT_RADIUS - 24, height - FLOAT_RADIUS - 24, FLOAT_RADIUS
+  end
+  local _, rightX, centerY, radius = joystickGeometry()
+  return rightX, centerY, radius
+end
+
+-- Botón de habilidad i: arco por encima-izquierda del joystick derecho
+local ABILITY_BTN_R = 26
+local ABILITY_ANGLES = { math.rad(184), math.rad(231), math.rad(278) }
+local function abilityButtonRect(i)
+  local cx, cy, r = rightStickRef()
+  local ring = r + ABILITY_BTN_R + 18
+  local a = ABILITY_ANGLES[i] or math.rad(200)
+  return cx + math.cos(a) * ring, cy + math.sin(a) * ring, ABILITY_BTN_R
 end
 
 local function joystickValue(x, y, centerX, centerY, radius)
@@ -717,6 +752,9 @@ local function resetGame()
     lloronaPanicCooldown = 0,
     candleAngle = 0,
     animasReviveUsed = false,
+    abilityCD = { 0, 0, 0 },   -- recarga restante de cada slot (0 = lista)
+    unlocked = { silbon = true, llorona = true, animas = true },  -- se desbloquea el resto venciendo jefes
+    equipped = { "silbon", "llorona", "animas" },                 -- 3 habilidades activas equipadas
   }
   game.fear = 0
   game.elapsed = 0
@@ -906,6 +944,119 @@ local function addFloatingText(text, x, y, col)
     col = col or { 1.0, 0.88, 0.30 },
     life = 1.6,
   })
+end
+
+-- Dispara el efecto de una habilidad activa (control de masas + daño leve)
+local function fireAbility(def)
+  local player, g = game.player, game
+  local key = def.key
+  if def.key == "silbon" then
+    Audio.playSfx("boss_silbon", 0.9)
+    addFloatingText("¡SILBIDO DEL SILBÓN!", player.x, player.y - 45, def.color)
+    table.insert(g.bossEffects, { kind = "player_silbon_whistle", x = player.x, y = player.y, radius = 20, maxRadius = 320, life = 1.3 })
+    for _, enemy in ipairs(g.enemies) do
+      if length(player.x - enemy.x, player.y - enemy.y) < 320 then
+        enemy.stunTimer = 2.5
+        enemy.hp = (enemy.hp or 1) - 2
+        enemy.hitFlash = 0.25
+      end
+    end
+  elseif def.key == "llorona" then
+    Audio.playSfx("boss_llorona", 0.9)
+    g.fear = math.max(0, g.fear - 30)
+    g.screenShake = 0.35
+    addFloatingText("¡ALARIDO DE LA LLORONA!", player.x, player.y - 45, def.color)
+    table.insert(g.bossEffects, { kind = "player_llorona_tsunami", x = player.x, y = player.y, radius = 25, maxRadius = 260, life = 1.0 })
+    for _, enemy in ipairs(g.enemies) do
+      local d = length(player.x - enemy.x, player.y - enemy.y)
+      if d < 260 then
+        local nx, ny = (enemy.x - player.x) / (d > 0 and d or 1), (enemy.y - player.y) / (d > 0 and d or 1)
+        enemy.x = clamp(enemy.x + nx * 140, 20, g.worldWidth - 20)
+        enemy.y = clamp(enemy.y + ny * 140, 40, g.worldHeight - 20)
+        enemy.hp = (enemy.hp or 1) - 2
+        enemy.hitFlash = 0.25
+      end
+    end
+  elseif key == "cabron" then
+    Audio.playSfx("boss_cambiaformas", 0.9)
+    g.screenShake = 0.4
+    addFloatingText("¡GARRAS DEL CAMBIAFORMAS!", player.x, player.y - 45, def.color)
+    table.insert(g.bossEffects, { kind = "claw_slash", x = player.x, y = player.y, radius = 10, maxRadius = 10, life = 0.5 })
+    table.insert(g.bossEffects, { kind = "ability_burst", color = def.color, x = player.x, y = player.y, radius = 20, maxRadius = 190, life = 0.7 })
+    for _, enemy in ipairs(g.enemies) do
+      local d = length(player.x - enemy.x, player.y - enemy.y)
+      if d < 190 then
+        local nx, ny = (enemy.x - player.x) / (d > 0 and d or 1), (enemy.y - player.y) / (d > 0 and d or 1)
+        enemy.x = clamp(enemy.x + nx * 120, 20, g.worldWidth - 20)
+        enemy.y = clamp(enemy.y + ny * 120, 40, g.worldHeight - 20)
+        enemy.hp = (enemy.hp or 1) - 6
+        enemy.hitFlash = 0.3
+      end
+    end
+  elseif key == "duendes" then
+    Audio.playSfx("boss_duendes", 0.9)
+    g.fear = math.max(0, g.fear - 20)
+    addFloatingText("¡FORTUNA DUENDE!", player.x, player.y - 45, def.color)
+    local ax, ay = g.aimInput.x, g.aimInput.y
+    if ax * ax + ay * ay < 0.04 then ax, ay = player.facingX or 0, player.facingY or 1 end
+    local m = length(ax, ay); if m > 0 then ax, ay = ax / m, ay / m end
+    table.insert(g.bossEffects, { kind = "duende_poof", x = player.x, y = player.y, radius = 18, maxRadius = 18, life = 0.5 })
+    player.x = clamp(player.x + ax * 130, 30, g.worldWidth - 30)
+    player.y = clamp(player.y + ay * 130, 50, g.worldHeight - 30)
+    table.insert(g.bossEffects, { kind = "duende_poof", x = player.x, y = player.y, radius = 18, maxRadius = 18, life = 0.5 })
+  elseif key == "animas" then
+    Audio.playSfx("boss_animas", 0.9)
+    g.fear = math.max(0, g.fear - 15)
+    g.screenShake = 0.3
+    addFloatingText("¡NOVA DE LAS ÁNIMAS!", player.x, player.y - 45, def.color)
+    table.insert(g.bossEffects, { kind = "player_animas_nova", x = player.x, y = player.y, radius = 30, maxRadius = 240, life = 0.9 })
+    for _, enemy in ipairs(g.enemies) do
+      local d = length(player.x - enemy.x, player.y - enemy.y)
+      if d < 240 then
+        enemy.hp = (enemy.hp or 1) - 5
+        enemy.hitFlash = 0.3
+        local nx, ny = (enemy.x - player.x) / (d > 0 and d or 1), (enemy.y - player.y) / (d > 0 and d or 1)
+        enemy.x = clamp(enemy.x + nx * 80, 20, g.worldWidth - 20)
+        enemy.y = clamp(enemy.y + ny * 80, 40, g.worldHeight - 20)
+      end
+    end
+  elseif key == "brujas" then
+    Audio.playSfx("boss_brujas", 0.9)
+    g.screenShake = 0.25
+    addFloatingText("¡ESTRELLAS DEL AQUELARRE!", player.x, player.y - 45, def.color)
+    table.insert(g.bossEffects, { kind = "ability_burst", color = def.color, x = player.x, y = player.y, radius = 24, maxRadius = 300, life = 0.8 })
+    for _, enemy in ipairs(g.enemies) do
+      if length(player.x - enemy.x, player.y - enemy.y) < 300 then
+        enemy.hp = (enemy.hp or 1) - 5
+        enemy.hitFlash = 0.3
+        enemy.stunTimer = math.max(enemy.stunTimer or 0, 1.2)
+      end
+    end
+  end
+end
+
+-- Detecta un toque/clic sobre un botón de habilidad; dispara si está lista
+local function tryActivateAbility(vx, vy)
+  if game.state ~= "playing" or not game.player then return false end
+  local p = game.player
+  local cd, eq = p.abilityCD, p.equipped
+  if not cd or not eq then return false end
+  for i = 1, #eq do
+    local def = ABILITY_BY_KEY[eq[i]]
+    if def then
+      local bx, by, br = abilityButtonRect(i)
+      if length(vx - bx, vy - by) <= br + 4 then
+        if (cd[i] or 0) <= 0 then
+          fireAbility(def)
+          cd[i] = def.cooldown
+        else
+          Audio.playSfx("uiClick", 0.35)   -- aún en recarga
+        end
+        return true
+      end
+    end
+  end
+  return false
 end
 
 local function updateVenezuelanBoss(enemy, dt)
@@ -1211,66 +1362,15 @@ local function updateGame(dt)
   end
 
   -- =========================================================================
-  -- EJECUCIÓN ACTIVA DE HABILIDADES DE JEFES DESBLOQUEADAS POR EL JUGADOR
+  -- HABILIDADES: recarga de las activas (botón) + pasivas desbloqueadas
   -- =========================================================================
   local player = game.player
   local pSkills = player.bossSkills or {}
 
-  -- 1. HABILIDAD DEL SILBÓN: Silbido periódico que aturde a todos los enemigos en pantalla
-  if pSkills["boss_silbon"] then
-    player.silbonWhistleTimer = (player.silbonWhistleTimer or 7.0) - dt
-    if player.silbonWhistleTimer <= 0 then
-      player.silbonWhistleTimer = 7.0
-      Audio.playSfx("boss_silbon", 0.85)  -- el niño silba la escala del Silbón
-      addFloatingText("♫ SILBIDO DEL SILBON ♫", player.x, player.y - 45, { 1.0, 0.88, 0.35 })
-      table.insert(game.bossEffects, {
-        kind = "player_silbon_whistle",
-        x = player.x,
-        y = player.y,
-        radius = 20,
-        maxRadius = 320,
-        life = 1.3,
-      })
-      for _, enemy in ipairs(game.enemies) do
-        local distE = length(player.x - enemy.x, player.y - enemy.y)
-        if distE < 320 then
-          enemy.stunTimer = 2.5
-          enemy.hp = (enemy.hp or 1) - 2
-          enemy.hitFlash = 0.25
-        end
-      end
-    end
-  end
-
-  -- 2. HABILIDAD DE LA LLORONA: Alarido defensivo periódico o al subir miedo
-  if pSkills["boss_llorona"] then
-    player.lloronaTimer = (player.lloronaTimer or 8.0) - dt
-    player.lloronaPanicCooldown = math.max(0, (player.lloronaPanicCooldown or 0) - dt)
-    if player.lloronaTimer <= 0 or (game.fear >= 50 and player.lloronaPanicCooldown <= 0) then
-      player.lloronaTimer = 8.0
-      player.lloronaPanicCooldown = 4.5
-      Audio.playSfx("boss_llorona", 0.85)  -- el niño lanza el alarido de la Llorona
-      game.fear = math.max(0, game.fear - 30)
-      game.screenShake = 0.35
-      addFloatingText("¡ALARIDO DE LA LLORONA!", player.x, player.y - 45, { 0.45, 0.85, 1.0 })
-      table.insert(game.bossEffects, {
-        kind = "player_llorona_tsunami",
-        x = player.x,
-        y = player.y,
-        radius = 25,
-        maxRadius = 260,
-        life = 1.0,
-      })
-      for _, enemy in ipairs(game.enemies) do
-        local distE = length(player.x - enemy.x, player.y - enemy.y)
-        if distE < 260 then
-          local normEx, normEy = (enemy.x - player.x) / (distE > 0 and distE or 1), (enemy.y - player.y) / (distE > 0 and distE or 1)
-          enemy.x = clamp(enemy.x + normEx * 140, 20, game.worldWidth - 20)
-          enemy.y = clamp(enemy.y + normEy * 140, 40, game.worldHeight - 20)
-          enemy.hp = (enemy.hp or 1) - 2
-          enemy.hitFlash = 0.25
-        end
-      end
+  -- Habilidades activas (Silbón / Llorona / Nova): se disparan con botón, aquí solo bajan la recarga
+  if player.abilityCD then
+    for i = 1, #player.abilityCD do
+      player.abilityCD[i] = math.max(0, (player.abilityCD[i] or 0) - dt)
     end
   end
 
@@ -1583,6 +1683,12 @@ local function updateGame(dt)
       if defeated.isBoss then
         game.fear = math.max(0, game.fear - 35)
         game.defeatedBossReward = defeated.bossId
+        -- Desbloquear la habilidad activa de ese jefe
+        local aKey = ABILITY_KEY_BY_BOSS[defeated.bossId]
+        if aKey and game.player.unlocked and not game.player.unlocked[aKey] then
+          game.player.unlocked[aKey] = true
+          addFloatingText("¡HABILIDAD DESBLOQUEADA!", game.player.x, game.player.y - 60, { 0.95, 0.9, 0.4 })
+        end
       end
       -- Soltar piedras en el suelo
       if love.math.random() < 0.45 or (game.player.stoneDropBonus and love.math.random() < 0.9) then
@@ -2801,10 +2907,9 @@ end
 
 local function drawEnemy(enemy)
   if enemy.stunTimer and enemy.stunTimer > 0 then
-    -- Resplandor dorado de aturdimiento sobre la cabeza
-    love.graphics.setColor(1.0, 0.88, 0.35, 0.85)
-    love.graphics.setFont(game.fonts.small)
-    love.graphics.printf("♫ ♪ ♫", enemy.x - 30, enemy.y - 48, 60, "center")
+    -- Aura dorada suave de aturdimiento (sin íconos ni texto)
+    love.graphics.setColor(1.0, 0.85, 0.35, 0.16)
+    love.graphics.circle("fill", enemy.x, enemy.y - 8, 20)
   end
 
   if enemy.isBoss then
@@ -3111,6 +3216,14 @@ local function drawWorld()
       love.graphics.line(eff.x - 16, eff.y - 12, eff.x + 16, eff.y + 12)
       love.graphics.line(eff.x - 12, eff.y - 16, eff.x + 20, eff.y + 8)
       love.graphics.setLineWidth(1)
+    elseif eff.kind == "ability_burst" then
+      local c = eff.color or { 1, 1, 1 }
+      love.graphics.setColor(c[1], c[2], c[3], 0.55 * math.min(1.0, eff.life))
+      love.graphics.setLineWidth(3)
+      love.graphics.circle("line", eff.x, eff.y, eff.radius)
+      love.graphics.setLineWidth(1)
+      love.graphics.setColor(c[1], c[2], c[3], 0.12 * math.min(1.0, eff.life))
+      love.graphics.circle("fill", eff.x, eff.y, eff.radius)
     end
   end
 
@@ -3300,6 +3413,108 @@ local function drawMinimap()
   -- Borde del panel
   love.graphics.setColor(0.35, 0.65, 0.78, 0.45)
   love.graphics.rectangle("line", mapX, mapY, mapW, mapH, 6, 6)
+end
+
+-- Icono dibujado de cada habilidad (sin texto/fuentes raras)
+-- Cara minimalista de cada jefe (sin fuentes raras; escala con el radio r)
+local function drawBossFace(key, cx, cy, r, bright)
+  local def = ABILITY_BY_KEY[key]
+  local col = def and def.color or { 0.8, 0.8, 0.8 }
+  local f = bright and 1 or 0.42
+  local function C(rr, gg, bb, aa) love.graphics.setColor(rr * f, gg * f, bb * f, aa or 1) end
+  local s = r / 20
+  if key == "silbon" then                       -- calavera con sombrero de ala ancha
+    C(0.92, 0.90, 0.80); love.graphics.circle("fill", cx, cy + 2 * s, 10 * s)
+    C(0.08, 0.08, 0.10)
+    love.graphics.circle("fill", cx - 4 * s, cy + 1 * s, 2.6 * s)
+    love.graphics.circle("fill", cx + 4 * s, cy + 1 * s, 2.6 * s)
+    love.graphics.polygon("fill", cx - 1.3 * s, cy + 5 * s, cx + 1.3 * s, cy + 5 * s, cx, cy + 7.5 * s)
+    C(col[1], col[2], col[3])
+    love.graphics.ellipse("fill", cx, cy - 6 * s, 15 * s, 3.2 * s)
+    love.graphics.ellipse("fill", cx, cy - 8 * s, 7 * s, 4.5 * s)
+  elseif key == "llorona" then                  -- rostro con velo y lágrima
+    C(0.80, 0.86, 0.88); love.graphics.circle("fill", cx, cy + 2 * s, 9 * s)
+    C(col[1], col[2], col[3]); love.graphics.setLineWidth(3 * s)
+    love.graphics.arc("line", "open", cx, cy + 2 * s, 12 * s, math.pi * 1.15, math.pi * 1.85)
+    C(0.10, 0.12, 0.16); love.graphics.setLineWidth(1.6 * s)
+    love.graphics.arc("line", "open", cx - 4 * s, cy + 1 * s, 2.4 * s, math.pi * 0.1, math.pi * 0.9)
+    love.graphics.arc("line", "open", cx + 4 * s, cy + 1 * s, 2.4 * s, math.pi * 0.1, math.pi * 0.9)
+    love.graphics.setLineWidth(1)
+    C(col[1], col[2], col[3]); love.graphics.circle("fill", cx - 4 * s, cy + 6 * s, 1.8 * s)
+  elseif key == "cabron" then                   -- bestia con cuernos y ojos furiosos
+    C(col[1] * 0.5, col[2] * 0.5, col[3] * 0.5); love.graphics.circle("fill", cx, cy + 2 * s, 9 * s)
+    C(col[1], col[2], col[3])
+    love.graphics.polygon("fill", cx - 7 * s, cy - 3 * s, cx - 11 * s, cy - 11 * s, cx - 4 * s, cy - 5 * s)
+    love.graphics.polygon("fill", cx + 7 * s, cy - 3 * s, cx + 11 * s, cy - 11 * s, cx + 4 * s, cy - 5 * s)
+    C(1.0, 0.85, 0.2)
+    love.graphics.polygon("fill", cx - 6 * s, cy, cx - 1.5 * s, cy + 1.5 * s, cx - 6 * s, cy + 2.5 * s)
+    love.graphics.polygon("fill", cx + 6 * s, cy, cx + 1.5 * s, cy + 1.5 * s, cx + 6 * s, cy + 2.5 * s)
+    C(0.10, 0.05, 0.05); love.graphics.rectangle("fill", cx - 4 * s, cy + 6 * s, 8 * s, 1.6 * s)
+  elseif key == "duendes" then                  -- duende con gorro puntiagudo
+    C(0.70, 0.90, 0.55); love.graphics.circle("fill", cx, cy + 3 * s, 8 * s)
+    C(col[1], col[2], col[3])
+    love.graphics.polygon("fill", cx - 8 * s, cy - 3 * s, cx + 8 * s, cy - 3 * s, cx + 3 * s, cy - 13 * s)
+    love.graphics.ellipse("fill", cx, cy - 3 * s, 9 * s, 2.2 * s)
+    C(0.08, 0.10, 0.06)
+    love.graphics.circle("fill", cx - 3 * s, cy + 2 * s, 1.6 * s)
+    love.graphics.circle("fill", cx + 3 * s, cy + 2 * s, 1.6 * s)
+    love.graphics.setLineWidth(1.6 * s)
+    love.graphics.arc("line", "open", cx, cy + 4 * s, 3.5 * s, math.pi * 0.1, math.pi * 0.9)
+    love.graphics.setLineWidth(1)
+  elseif key == "animas" then                   -- ánima: fantasma pálido con llama
+    C(0.88, 0.92, 0.96)
+    love.graphics.circle("fill", cx, cy + 1 * s, 8.5 * s)
+    love.graphics.polygon("fill", cx - 8.5 * s, cy + 1 * s, cx + 8.5 * s, cy + 1 * s, cx + 8.5 * s, cy + 9 * s,
+      cx + 4 * s, cy + 6 * s, cx, cy + 9 * s, cx - 4 * s, cy + 6 * s, cx - 8.5 * s, cy + 9 * s)
+    C(0.20, 0.25, 0.30)
+    love.graphics.circle("fill", cx - 3 * s, cy, 1.7 * s)
+    love.graphics.circle("fill", cx + 3 * s, cy, 1.7 * s)
+    C(col[1], col[2], col[3])
+    love.graphics.polygon("fill", cx, cy - 13 * s, cx + 2.5 * s, cy - 8 * s, cx, cy - 6 * s, cx - 2.5 * s, cy - 8 * s)
+  elseif key == "brujas" then                   -- bruja con sombrero y nariz ganchuda
+    C(0.72, 0.80, 0.60); love.graphics.circle("fill", cx, cy + 3 * s, 8 * s)
+    C(col[1], col[2], col[3])
+    love.graphics.ellipse("fill", cx, cy - 3 * s, 12 * s, 2.6 * s)
+    love.graphics.polygon("fill", cx - 7 * s, cy - 3 * s, cx + 5 * s, cy - 3 * s, cx - 2 * s, cy - 14 * s)
+    C(0.08, 0.10, 0.06); love.graphics.circle("fill", cx - 2 * s, cy + 2 * s, 1.7 * s)
+    C(0.55, 0.65, 0.42)
+    love.graphics.polygon("fill", cx + 1 * s, cy + 2 * s, cx + 6 * s, cy + 4 * s, cx + 1 * s, cy + 5.5 * s)
+  end
+end
+
+-- Botones de las 3 habilidades EQUIPADAS, en arco alrededor del joystick derecho
+local function drawAbilityButtons()
+  if game.state ~= "playing" or not game.player then return end
+  local p = game.player
+  local cd, eq = p.abilityCD or {}, p.equipped or {}
+  for i = 1, #eq do
+    local def = ABILITY_BY_KEY[eq[i]]
+    if def then
+      local bx, by, br = abilityButtonRect(i)
+      local remain = cd[i] or 0
+      local ready = remain <= 0
+      love.graphics.setColor(0.05, 0.07, 0.07, 0.85)
+      love.graphics.circle("fill", bx, by, br)
+      if ready then
+        local pulse = 0.5 + 0.5 * math.sin((game.elapsed or 0) * 4 + i)
+        love.graphics.setColor(def.color[1], def.color[2], def.color[3], 0.14 * pulse)
+        love.graphics.circle("fill", bx, by, br + 3)
+      end
+      drawBossFace(def.key, bx, by, br * 0.74, ready)
+      if not ready then
+        local frac = math.min(1, remain / (def.cooldown or 1))
+        love.graphics.setColor(0.0, 0.0, 0.0, 0.60)
+        love.graphics.arc("fill", "pie", bx, by, br - 1, -math.pi / 2, -math.pi / 2 + 2 * math.pi * frac)
+        love.graphics.setFont(game.fonts.small)
+        love.graphics.setColor(0.96, 0.98, 0.96, 0.95)
+        love.graphics.printf(tostring(math.ceil(remain)), bx - br, by - 7, br * 2, "center")
+      end
+      love.graphics.setColor(def.color[1], def.color[2], def.color[3], ready and 0.95 or 0.45)
+      love.graphics.setLineWidth(ready and 2.6 or 1.8)
+      love.graphics.circle("line", bx, by, br)
+      love.graphics.setLineWidth(1)
+    end
+  end
 end
 
 local function drawHud()
@@ -3730,6 +3945,7 @@ local function drawHud()
     drawJoystick(leftX, centerY, radius, game.moveInput.x, game.moveInput.y, { 0.35, 0.44, 0.50 })
     drawJoystick(rightX, centerY, radius, game.aimInput.x, game.aimInput.y, { 0.34, 0.42, 0.32 })
   end
+  drawAbilityButtons()
 end
 
 local function menuPlayButtonRect()
@@ -3758,11 +3974,11 @@ local function menuGearRect()           -- botón de ajustes en el menú (esquin
   return width - sz - 14, 14, sz, sz
 end
 
-local function pauseButtonRect(i)       -- 1 Reanudar, 2 Ajustes, 3 Menú principal
+local function pauseButtonRect(i)       -- 1 Reanudar, 2 Habilidades, 3 Ajustes, 4 Menú principal
   local width, height = screenDims()
-  local bw, bh, gap = 250, 48, 14
+  local bw, bh, gap = 250, 46, 12
   local x = math.floor(width / 2 - bw / 2)
-  local y0 = math.floor(height / 2 - 40)
+  local y0 = math.floor(height / 2 - 86)
   return x, y0 + (i - 1) * (bh + gap), bw, bh
 end
 
@@ -3815,6 +4031,52 @@ local function settingsSetFromX(key, vx)
   if key == "music" then Audio.setMusicVol(v) else Audio.setSfxVol(v) end
 end
 
+-- Pantalla de selección de habilidades (caras de los jefes)
+local function abilitiesPanelRect()
+  local width, height = screenDims()
+  local pw = math.min(560, width - 24)
+  local ph = 400
+  return math.floor(width / 2 - pw / 2), math.floor(height / 2 - ph / 2), pw, ph
+end
+
+local function abilityCellRect(i)       -- i: 1..6 (centro + radio de la cara)
+  local px, py, pw = abilitiesPanelRect()
+  local col = (i - 1) % 3
+  local row = math.floor((i - 1) / 3)
+  local cx = px + pw * (col + 0.5) / 3
+  local cy = py + 120 + row * 130
+  return cx, cy, 30
+end
+
+local function abilitiesBackRect()
+  local px, py, pw, ph = abilitiesPanelRect()
+  return math.floor(px + pw / 2 - 100), py + ph - 52, 200, 42
+end
+
+local function openAbilities()
+  game.state = "abilities"
+  game.uiCooldown = 0.2
+  Audio.playSfx("uiClick")
+end
+
+-- Equipa/desequipa una habilidad (solo si está desbloqueada; máximo 3 equipadas)
+local function toggleEquip(key)
+  local p = game.player
+  if not p or not p.unlocked or not p.unlocked[key] then
+    Audio.playSfx("uiClick", 0.3); return         -- bloqueada: no se puede
+  end
+  local eq = p.equipped
+  for idx, k in ipairs(eq) do
+    if k == key then
+      table.remove(eq, idx); p.abilityCD = { 0, 0, 0 }; Audio.playSfx("uiClick"); return
+    end
+  end
+  if #eq >= 3 then Audio.playSfx("uiClick", 0.3); return end   -- ya hay 3
+  table.insert(eq, key)
+  p.abilityCD = { 0, 0, 0 }
+  Audio.playSfx("uiClick")
+end
+
 -- Procesa un toque/clic sobre los overlays de pausa o ajustes. Devuelve true si lo consumió.
 local function handleOverlayPress(vx, vy)
   if (game.uiCooldown or 0) > 0 then return true end   -- ignora el toque heredado tras cambiar de pantalla
@@ -3822,9 +4084,19 @@ local function handleOverlayPress(vx, vy)
     local x1, y1, w1, h1 = pauseButtonRect(1)
     if isInsideRect(vx, vy, x1, y1, w1, h1) then game.state = "playing"; game.uiCooldown = 0.2; Audio.playSfx("uiClick"); return true end
     local x2, y2, w2, h2 = pauseButtonRect(2)
-    if isInsideRect(vx, vy, x2, y2, w2, h2) then openSettings("paused"); return true end
+    if isInsideRect(vx, vy, x2, y2, w2, h2) then openAbilities(); return true end
     local x3, y3, w3, h3 = pauseButtonRect(3)
-    if isInsideRect(vx, vy, x3, y3, w3, h3) then game.state = "menu"; game.uiCooldown = 0.2; Audio.setScene("menu"); Audio.playSfx("uiClick"); return true end
+    if isInsideRect(vx, vy, x3, y3, w3, h3) then openSettings("paused"); return true end
+    local x4, y4, w4, h4 = pauseButtonRect(4)
+    if isInsideRect(vx, vy, x4, y4, w4, h4) then game.state = "menu"; game.uiCooldown = 0.2; Audio.setScene("menu"); Audio.playSfx("uiClick"); return true end
+    return true
+  elseif game.state == "abilities" then
+    for i = 1, #ABILITY_DEFS do
+      local cx, cy, cr = abilityCellRect(i)
+      if length(vx - cx, vy - cy) <= cr + 14 then toggleEquip(ABILITY_DEFS[i].key); return true end
+    end
+    local bx, by, bw, bh = abilitiesBackRect()
+    if isInsideRect(vx, vy, bx, by, bw, bh) then game.state = "paused"; game.uiCooldown = 0.2; Audio.playSfx("uiClick"); return true end
     return true
   elseif game.state == "settings" then
     for _, key in ipairs({ "music", "sfx" }) do
@@ -3857,10 +4129,10 @@ local function drawPauseMenu()
   love.graphics.rectangle("fill", 0, 0, width, height)
   love.graphics.setFont(game.fonts.hero or game.fonts.title)
   love.graphics.setColor(0.48, 0.95, 0.62)
-  love.graphics.printf("PAUSA", 0, math.floor(height / 2 - 118), width, "center")
-  local labels = { "Reanudar", "Ajustes", "Menú principal" }
+  love.graphics.printf("PAUSA", 0, math.floor(height / 2 - 140), width, "center")
+  local labels = { "Reanudar", "Habilidades", "Ajustes", "Menú principal" }
   local mx, my = toVirtual(love.mouse.getPosition())
-  for i = 1, 3 do
+  for i = 1, 4 do
     local x, y, w, h = pauseButtonRect(i)
     local hover = (not game.realMobile) and isInsideRect(mx, my, x, y, w, h)
     love.graphics.setColor(0.10, 0.30, 0.18, 0.92)
@@ -3939,6 +4211,85 @@ local function drawSettings()
   love.graphics.rectangle("fill", bx, by, bw, bh, 10, 10)
   love.graphics.setColor(hover and 0.55 or 0.35, 0.80, 0.50, 0.8)
   love.graphics.rectangle("line", bx, by, bw, bh, 10, 10)
+  love.graphics.setColor(0.92, 0.98, 0.94)
+  love.graphics.printf("Volver", bx, by + bh / 2 - 10, bw, "center")
+end
+
+-- Pantalla para ver y elegir las habilidades de los jefes (caras minimalistas)
+local function drawAbilitiesScreen()
+  local width, height = screenDims()
+  love.graphics.setColor(0.02, 0.04, 0.05, 0.82)
+  love.graphics.rectangle("fill", 0, 0, width, height)
+  local px, py, pw, ph = abilitiesPanelRect()
+  love.graphics.setColor(0.05, 0.09, 0.08, 0.97)
+  love.graphics.rectangle("fill", px, py, pw, ph, 14, 14)
+  love.graphics.setColor(0.35, 0.70, 0.48, 0.5)
+  love.graphics.rectangle("line", px, py, pw, ph, 14, 14)
+  love.graphics.setFont(game.fonts.title or game.fonts.button)
+  love.graphics.setColor(0.48, 0.95, 0.62)
+  love.graphics.printf("HABILIDADES", px, py + 14, pw, "center")
+
+  local p = game.player
+  local eqCount = (p and p.equipped) and #p.equipped or 0
+  love.graphics.setFont(game.fonts.small)
+  love.graphics.setColor(0.78, 0.86, 0.82)
+  love.graphics.printf("Toca una cara para equipar  ·  " .. eqCount .. "/3 activas", px, py + 50, pw, "center")
+
+  for i = 1, #ABILITY_DEFS do
+    local def = ABILITY_DEFS[i]
+    local cx, cy, cr = abilityCellRect(i)
+    local unlocked = p and p.unlocked and p.unlocked[def.key]
+    local equipped = false
+    if p and p.equipped then for _, k in ipairs(p.equipped) do if k == def.key then equipped = true end end end
+
+    love.graphics.setColor(0.09, 0.12, 0.12, 0.9)
+    love.graphics.circle("fill", cx, cy, cr + 8)
+    drawBossFace(def.key, cx, cy, cr, unlocked)
+
+    if not unlocked then                     -- velo oscuro + candado
+      love.graphics.setColor(0.02, 0.03, 0.03, 0.55)
+      love.graphics.circle("fill", cx, cy, cr + 8)
+      love.graphics.setColor(0.85, 0.88, 0.86, 0.95)
+      love.graphics.rectangle("fill", cx - 7, cy - 1, 14, 11, 2, 2)
+      love.graphics.setLineWidth(2.4)
+      love.graphics.arc("line", "open", cx, cy - 1, 5, math.pi, 2 * math.pi)
+      love.graphics.setLineWidth(1)
+    end
+
+    if equipped then                         -- aro fuerte + check
+      love.graphics.setColor(def.color[1], def.color[2], def.color[3], 1)
+      love.graphics.setLineWidth(3.5)
+      love.graphics.circle("line", cx, cy, cr + 8)
+      love.graphics.circle("fill", cx + cr, cy - cr - 2, 8)
+      love.graphics.setColor(0.05, 0.08, 0.06)
+      love.graphics.setLineWidth(2.4)
+      love.graphics.line(cx + cr - 3.5, cy - cr - 2, cx + cr - 1, cy - cr + 1, cx + cr + 4, cy - cr - 5)
+      love.graphics.setLineWidth(1)
+    elseif unlocked then
+      love.graphics.setColor(0.45, 0.70, 0.52, 0.7)
+      love.graphics.setLineWidth(2)
+      love.graphics.circle("line", cx, cy, cr + 8)
+      love.graphics.setLineWidth(1)
+    else
+      love.graphics.setColor(0.30, 0.33, 0.33, 0.7)
+      love.graphics.setLineWidth(2)
+      love.graphics.circle("line", cx, cy, cr + 8)
+      love.graphics.setLineWidth(1)
+    end
+
+    love.graphics.setFont(game.fonts.small)
+    love.graphics.setColor(unlocked and 0.92 or 0.5, unlocked and 0.96 or 0.52, unlocked and 0.94 or 0.5)
+    love.graphics.printf(def.name, cx - 60, cy + cr + 14, 120, "center")
+  end
+
+  local mx, my = toVirtual(love.mouse.getPosition())
+  local bx, by, bw, bh = abilitiesBackRect()
+  local hover = (not game.realMobile) and isInsideRect(mx, my, bx, by, bw, bh)
+  love.graphics.setColor(0.10, 0.30, 0.18, 0.92)
+  love.graphics.rectangle("fill", bx, by, bw, bh, 10, 10)
+  love.graphics.setColor(hover and 0.55 or 0.35, 0.80, 0.50, 0.8)
+  love.graphics.rectangle("line", bx, by, bw, bh, 10, 10)
+  love.graphics.setFont(game.fonts.button)
   love.graphics.setColor(0.92, 0.98, 0.94)
   love.graphics.printf("Volver", bx, by + bh / 2 - 10, bw, "center")
 end
@@ -5058,6 +5409,8 @@ function love.draw()
       drawGameOver()
     elseif game.state == "paused" then
       drawPauseMenu()
+    elseif game.state == "abilities" then
+      drawAbilitiesScreen()
     elseif game.state == "settings" then
       drawSettings()
     end
@@ -5090,6 +5443,7 @@ function love.keypressed(key)
   elseif key == "escape" then
     if game.state == "playing" then pauseGame()
     elseif game.state == "paused" then game.state = "playing"
+    elseif game.state == "abilities" then game.state = "paused"; game.uiCooldown = 0.2
     elseif game.state == "settings" then game.state = game.settingsReturn or "menu"
     else love.event.quit() end
   end
@@ -5108,7 +5462,7 @@ function love.mousepressed(x, y, button)
       resetGame()
     end
     return
-  elseif (game.state == "paused" or game.state == "settings") and button == 1 then
+  elseif (game.state == "paused" or game.state == "settings" or game.state == "abilities") and button == 1 then
     handleOverlayPress(x, y)
     return
   elseif game.state == "gameover" and button == 1 then
@@ -5130,6 +5484,7 @@ function love.mousepressed(x, y, button)
   if button == 1 then
     local pbx, pby, pbw, pbh = pauseBtnRect()
     if isInsideRect(x, y, pbx, pby, pbw, pbh) then pauseGame(); return end
+    if tryActivateAbility(x, y) then return end
   end
 
   local leftX, rightX, centerY, radius = joystickGeometry()
@@ -5184,7 +5539,7 @@ function love.touchpressed(id, x, y)
       resetGame()
     end
     return
-  elseif game.state == "paused" or game.state == "settings" then
+  elseif game.state == "paused" or game.state == "settings" or game.state == "abilities" then
     handleOverlayPress(screenX, screenY)
     return
   elseif game.state == "gameover" then
@@ -5205,6 +5560,7 @@ function love.touchpressed(id, x, y)
 
   local pbx, pby, pbw, pbh = pauseBtnRect()
   if isInsideRect(screenX, screenY, pbx, pby, pbw, pbh) then pauseGame(); return end
+  if tryActivateAbility(screenX, screenY) then return end
 
   -- Joystick flotante: la mitad de pantalla decide el lado y aparece bajo el pulgar
   local side = screenX < width / 2 and "left" or "right"
