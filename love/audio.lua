@@ -5,6 +5,7 @@
 local Audio = {
   master = 0.85,
   musicVol = 0.55,
+  menuMusicBoost = 1.45,   -- realce extra solo para la música del menú principal
   sfxVol = 0.85,
   muted = false,
   sfx = {},
@@ -320,7 +321,8 @@ function Audio.init()
 end
 
 local function musicGain()
-  return Audio.musicVol * Audio.master * (Audio.muted and 0 or 1)
+  -- Música del menú con un realce extra (acotado a 1.0), sin afectar el ambiente del juego
+  return math.min(1, Audio.musicVol * Audio.master * (Audio.menuMusicBoost or 1)) * (Audio.muted and 0 or 1)
 end
 local function ambGain()
   return Audio.musicVol * 0.9 * Audio.master * (Audio.muted and 0 or 1)
