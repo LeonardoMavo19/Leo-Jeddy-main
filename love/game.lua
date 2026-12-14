@@ -1221,6 +1221,7 @@ local function updateGame(dt)
     player.silbonWhistleTimer = (player.silbonWhistleTimer or 7.0) - dt
     if player.silbonWhistleTimer <= 0 then
       player.silbonWhistleTimer = 7.0
+      Audio.playSfx("boss_silbon", 0.85)  -- el niño silba la escala del Silbón
       addFloatingText("♫ SILBIDO DEL SILBON ♫", player.x, player.y - 45, { 1.0, 0.88, 0.35 })
       table.insert(game.bossEffects, {
         kind = "player_silbon_whistle",
@@ -1248,6 +1249,7 @@ local function updateGame(dt)
     if player.lloronaTimer <= 0 or (game.fear >= 50 and player.lloronaPanicCooldown <= 0) then
       player.lloronaTimer = 8.0
       player.lloronaPanicCooldown = 4.5
+      Audio.playSfx("boss_llorona", 0.85)  -- el niño lanza el alarido de la Llorona
       game.fear = math.max(0, game.fear - 30)
       game.screenShake = 0.35
       addFloatingText("¡ALARIDO DE LA LLORONA!", player.x, player.y - 45, { 0.45, 0.85, 1.0 })
@@ -4690,7 +4692,8 @@ function love.load()
   love.graphics.setDefaultFilter("nearest", "nearest")
   love.math.setRandomSeed(os.time())
   local osname = love.system and love.system.getOS() or "Unknown"
-  game.isMobile = (osname == "Android" or osname == "iOS")
+  game.realMobile = (osname == "Android" or osname == "iOS")  -- plataforma real
+  game.isMobile = game.realMobile                             -- vista actual (F2 la alterna en PC)
   updateScale()
   game.fonts = {
     hero = love.graphics.newFont(34),
@@ -4831,6 +4834,10 @@ function love.draw()
 end
 
 function love.keypressed(key)
+  if key == "f2" then                        -- vista previa de la interfaz móvil en PC
+    game.isMobile = not game.isMobile
+    return
+  end
   if game.state == "menu" and (key == "return" or key == "space") then
     resetGame()
   elseif game.state == "gameover" and (key == "r" or key == "return") then
@@ -4849,7 +4856,7 @@ function love.keypressed(key)
 end
 
 function love.mousepressed(x, y, button)
-  if game.isMobile then return end          -- en móvil mandan los eventos táctiles
+  if game.realMobile then return end        -- en móvil real mandan los eventos táctiles
   if button ~= 1 and button ~= 2 then return end
   x, y = toVirtual(x, y)
   local width, height = screenDims()
@@ -4889,7 +4896,7 @@ function love.mousepressed(x, y, button)
 end
 
 function love.mousemoved(x, y)
-  if game.isMobile then return end
+  if game.realMobile then return end
   x, y = toVirtual(x, y)
   local button = game.activeMouseButton
   local joystick = button and game.mouseJoysticks[button]

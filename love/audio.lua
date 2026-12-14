@@ -41,6 +41,70 @@ local function build(dur, fn, rate)
   return love.audio.newSource(sd, "static")
 end
 
+-- EL SILBÓN: silbido realista de la escala do-re-mi-fa-sol-la-si.
+-- Fase integrada para un glissando continuo entre notas; la última baja (cola fantasmal).
+local function buildWhistle()
+  local dur = 1.75
+  local n = math.floor(dur * SR)
+  local sd = love.sound.newSoundData(n, SR, 16, 1)
+  local notes = { 523.25, 587.33, 659.25, 698.46, 783.99, 880.00, 987.77 }
+  local nn = #notes
+  local noteLen = dur / nn
+  local phase = 0
+  for i = 0, n - 1 do
+    local t = i / SR
+    local idx = math.min(nn, math.floor(t / noteLen) + 1)
+    local lt = t - (idx - 1) * noteLen
+    local target = notes[idx]
+    local prev = notes[math.max(1, idx - 1)]
+    local f = prev + (target - prev) * math.min(1, lt / 0.045) -- glissando de entrada
+    if idx == nn and lt > noteLen * 0.5 then                   -- la última nota se apaga cayendo
+      f = target * (1 - 0.18 * (lt - noteLen * 0.5) / (noteLen * 0.5))
+    end
+    local vib = 0.006 + 0.010 * math.min(1, lt / 0.12)         -- vibrato que crece
+    f = f * (1 + vib * math.sin(TAU * 5.6 * t))
+    phase = phase + TAU * f / SR
+    local tone = math.sin(phase) * 0.80 + math.sin(2 * phase) * 0.05 -- timbre casi puro
+    local chiff = nz() * 0.09 * math.exp(-lt * 42)              -- soplido en el ataque
+    local artic = 0.62 + 0.38 * math.min(1, lt / 0.03) * math.min(1, (noteLen - lt) / 0.03)
+    local master = math.min(1, t / 0.03) * math.min(1, (dur - t) / 0.14)
+    sd:setSample(i, clampv((tone * artic + chiff) * master * 0.52))
+  end
+  return love.audio.newSource(sd, "static")
+end
+
+-- LA LLORONA: alarido desgarrado. Grito que sube rápido, se sostiene agudo y
+-- tembloroso, y cae en un sollozo largo; voz con armónicos y aspereza.
+local function buildWail()
+  local dur = 1.75
+  local n = math.floor(dur * SR)
+  local sd = love.sound.newSoundData(n, SR, 16, 1)
+  local phase = 0
+  for i = 0, n - 1 do
+    local t = i / SR
+    local prog = t / dur
+    local base
+    if prog < 0.16 then
+      base = 330 + (620 - 330) * (prog / 0.16)            -- "¡AY!" sube de golpe
+    elseif prog < 0.52 then
+      base = 620 - 45 * math.sin(TAU * 1.5 * t)           -- sostenido agudo
+    else
+      base = 620 * (1 - 0.58 * (prog - 0.52) / 0.48)      -- caída larga (desgarro)
+    end
+    local sob = 1 + 0.045 * math.sin(TAU * 6.8 * t)       -- sollozo
+    local f = base * sob
+    phase = phase + TAU * f / SR
+    local voice = math.sin(phase) * 0.5 + math.sin(2 * phase) * 0.26
+      + math.sin(3 * phase) * 0.14 + math.sin(4 * phase) * 0.06
+    local detune = math.sin(phase * 1.011) * 0.12         -- batido inquietante
+    local rasp = nz() * 0.09 * (0.5 + 0.5 * math.sin(TAU * 6.8 * t)) -- aspereza del grito
+    local trem = 0.72 + 0.28 * math.sin(TAU * 6.8 * t)
+    local env = math.min(1, t / 0.05) * math.min(1, (dur - t) / 0.3)
+    sd:setSample(i, clampv((voice * trem + detune + rasp) * env * 0.5))
+  end
+  return love.audio.newSource(sd, "static")
+end
+
 -- ===================== EFECTOS =====================
 local function buildSfx()
   local S = {}
@@ -133,34 +197,11 @@ local function buildSfx()
 
   -- ===== SONIDOS DE JEFE (leyendas venezolanas) =====
 
-  -- EL SILBÓN: su mítico silbido en escala do-re-mi-fa-sol-la-si
-  -- (sube hasta el fa y sigue hasta el si). Silbido puro con vibrato y aire.
-  S.boss_silbon = build(1.55, function(t)
-    local notes = { 523, 587, 659, 698, 784, 880, 988 } -- do re mi fa sol la si
-    local nl = 1.55 / 7
-    local idx = math.min(7, math.floor(t / nl) + 1)
-    local lt = t - (idx - 1) * nl
-    local f = notes[idx] * (1 + 0.012 * math.sin(TAU * 5.5 * t)) -- vibrato de silbido
-    local env = math.min(1, lt / 0.02) * math.min(1, (nl - lt) / 0.035)
-    local body = math.sin(TAU * f * t) * 0.72 + math.sin(TAU * 2 * f * t) * 0.06
-    local breath = nz() * 0.03 * env
-    return (body * env + breath) * 0.5
-  end)
+  -- EL SILBÓN: su mítico silbido en escala do-re-mi-fa-sol-la-si (síntesis dedicada)
+  S.boss_silbon = buildWhistle()
 
-  -- LA LLORONA: alarido largo y agudo, mitad llanto mitad grito, con sollozo
-  S.boss_llorona = build(1.55, function(t)
-    local dur = 1.55
-    local prog = t / dur
-    local glide = 300 + 300 * math.sin(math.pi * prog) -- arco: sube y vuelve a bajar
-    local sob = 1 + 0.035 * math.sin(TAU * 6.5 * t)
-    local f = glide * sob
-    local voice = math.sin(TAU * f * t) * 0.55 + math.sin(TAU * 2 * f * t) * 0.22
-      + math.sin(TAU * 3 * f * t) * 0.10
-    local eerie = math.sin(TAU * f * 1.012 * t) * 0.14 -- batido inquietante
-    local trem = 0.78 + 0.22 * math.sin(TAU * 6.5 * t) -- sollozo
-    local env = math.min(1, t / 0.1) * math.min(1, (dur - t) / 0.35)
-    return (voice * trem + eerie + nz() * 0.035) * env * 0.5
-  end)
+  -- LA LLORONA: alarido desgarrado (grito que sube, se sostiene y cae en sollozo)
+  S.boss_llorona = buildWail()
 
   -- EL CAMBIAFORMAS: rugido grave y feroz de bestia
   S.boss_cambiaformas = build(1.2, function(t)
