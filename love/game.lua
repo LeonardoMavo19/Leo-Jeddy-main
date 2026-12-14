@@ -3837,7 +3837,7 @@ local function handleOverlayPress(vx, vy)
       end
     end
     local mx, my, mw, mh = settingsMuteRect()
-    if isInsideRect(vx, vy, mx, my, mw, mh) then Audio.toggleMute(); Audio.playSfx("uiClick"); return true end
+    if isInsideRect(vx, vy, mx, my, mw, mh) then Audio.toggleMute(); game.uiCooldown = 0.2; Audio.playSfx("uiClick"); return true end
     local bx, by, bw, bh = settingsBackRect()
     if isInsideRect(vx, vy, bx, by, bw, bh) then game.state = game.settingsReturn or "menu"; game.uiCooldown = 0.2; Audio.playSfx("uiClick"); return true end
     return true

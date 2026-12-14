@@ -327,6 +327,10 @@ local function ambGain()
 end
 
 function Audio.applyMusicVol()
+  -- Corte maestro del motor: silencia TODO (música, ambiente y cualquier efecto en curso)
+  if love.audio and love.audio.setVolume then
+    love.audio.setVolume(Audio.muted and 0 or 1)
+  end
   if Audio.music then Audio.music:setVolume(musicGain()) end
   if Audio.ambience then Audio.ambience:setVolume(ambGain()) end
 end
