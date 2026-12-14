@@ -3745,6 +3745,184 @@ local function isInsideRect(px, py, rx, ry, rw, rh)
   return px >= rx and px <= rx + rw and py >= ry and py <= ry + rh
 end
 
+-- ====================== PAUSA Y AJUSTES ======================
+local function pauseBtnRect()           -- botón de pausa en el HUD (esquina sup. der.)
+  local width = screenDims()
+  local sz = 38
+  return width - sz - 12, 12, sz, sz
+end
+
+local function menuGearRect()           -- botón de ajustes en el menú (esquina sup. der.)
+  local width = screenDims()
+  local sz = 38
+  return width - sz - 14, 14, sz, sz
+end
+
+local function pauseButtonRect(i)       -- 1 Reanudar, 2 Ajustes, 3 Menú principal
+  local width, height = screenDims()
+  local bw, bh, gap = 250, 48, 14
+  local x = math.floor(width / 2 - bw / 2)
+  local y0 = math.floor(height / 2 - 40)
+  return x, y0 + (i - 1) * (bh + gap), bw, bh
+end
+
+local function settingsPanelRect()
+  local width, height = screenDims()
+  local pw = math.min(430, width - 40)
+  local ph = 300
+  return math.floor(width / 2 - pw / 2), math.floor(height / 2 - ph / 2), pw, ph
+end
+
+local function settingsSliderRect(i)    -- 1 Música, 2 Efectos
+  local px, py, pw = settingsPanelRect()
+  return px + 36, py + 96 + (i - 1) * 62, pw - 72, 8
+end
+
+local function settingsMuteRect()
+  local px, py, pw, ph = settingsPanelRect()
+  return px + 36, py + ph - 108, pw - 72, 40
+end
+
+local function settingsBackRect()
+  local px, py, pw, ph = settingsPanelRect()
+  return px + 36, py + ph - 56, pw - 72, 42
+end
+
+local function pauseGame()
+  game.state = "paused"
+  game.moveInput.x, game.moveInput.y = 0, 0
+  game.aimInput.x, game.aimInput.y = 0, 0
+  game.mouseFiring = false
+  game.leftTouch, game.rightTouch = nil, nil
+  game.touches = {}
+  game.mouseJoysticks = {}
+  game.activeMouseButton = nil
+  Audio.playSfx("uiClick")
+end
+
+local function openSettings(from)
+  game.settingsReturn = from
+  game.state = "settings"
+  Audio.playSfx("uiClick")
+end
+
+local function settingsSetFromX(key, vx)
+  local i = (key == "music") and 1 or 2
+  local tx, _, tw = settingsSliderRect(i)
+  local v = clamp((vx - tx) / tw, 0, 1)
+  if key == "music" then Audio.setMusicVol(v) else Audio.setSfxVol(v) end
+end
+
+-- Procesa un toque/clic sobre los overlays de pausa o ajustes. Devuelve true si lo consumió.
+local function handleOverlayPress(vx, vy)
+  if game.state == "paused" then
+    local x1, y1, w1, h1 = pauseButtonRect(1)
+    if isInsideRect(vx, vy, x1, y1, w1, h1) then game.state = "playing"; Audio.playSfx("uiClick"); return true end
+    local x2, y2, w2, h2 = pauseButtonRect(2)
+    if isInsideRect(vx, vy, x2, y2, w2, h2) then openSettings("paused"); return true end
+    local x3, y3, w3, h3 = pauseButtonRect(3)
+    if isInsideRect(vx, vy, x3, y3, w3, h3) then game.state = "menu"; Audio.setScene("menu"); Audio.playSfx("uiClick"); return true end
+    return true
+  elseif game.state == "settings" then
+    for _, key in ipairs({ "music", "sfx" }) do
+      local i = (key == "music") and 1 or 2
+      local tx, ty, tw, th = settingsSliderRect(i)
+      if isInsideRect(vx, vy, tx - 14, ty - 22, tw + 28, th + 44) then
+        game.sliderDrag = key
+        settingsSetFromX(key, vx)
+        return true
+      end
+    end
+    local mx, my, mw, mh = settingsMuteRect()
+    if isInsideRect(vx, vy, mx, my, mw, mh) then Audio.toggleMute(); Audio.playSfx("uiClick"); return true end
+    local bx, by, bw, bh = settingsBackRect()
+    if isInsideRect(vx, vy, bx, by, bw, bh) then game.state = game.settingsReturn or "menu"; Audio.playSfx("uiClick"); return true end
+    return true
+  end
+  return false
+end
+
+local function handleOverlayDrag(vx)
+  if game.state == "settings" and game.sliderDrag then
+    settingsSetFromX(game.sliderDrag, vx)
+  end
+end
+
+local function drawPauseMenu()
+  local width, height = screenDims()
+  love.graphics.setColor(0.02, 0.04, 0.05, 0.72)
+  love.graphics.rectangle("fill", 0, 0, width, height)
+  love.graphics.setFont(game.fonts.hero or game.fonts.title)
+  love.graphics.setColor(0.48, 0.95, 0.62)
+  love.graphics.printf("PAUSA", 0, math.floor(height / 2 - 118), width, "center")
+  local labels = { "Reanudar", "Ajustes", "Menú principal" }
+  local mx, my = toVirtual(love.mouse.getPosition())
+  for i = 1, 3 do
+    local x, y, w, h = pauseButtonRect(i)
+    local hover = (not game.realMobile) and isInsideRect(mx, my, x, y, w, h)
+    love.graphics.setColor(0.10, 0.30, 0.18, 0.92)
+    love.graphics.rectangle("fill", x, y, w, h, 12, 12)
+    love.graphics.setColor(hover and 0.55 or 0.36, hover and 0.95 or 0.70, hover and 0.62 or 0.46, 0.9)
+    love.graphics.rectangle("line", x, y, w, h, 12, 12)
+    love.graphics.setFont(game.fonts.button)
+    love.graphics.setColor(0.92, 0.98, 0.94)
+    love.graphics.printf(labels[i], x, y + h / 2 - 10, w, "center")
+  end
+end
+
+local function drawSettings()
+  local width, height = screenDims()
+  love.graphics.setColor(0.02, 0.04, 0.05, 0.80)
+  love.graphics.rectangle("fill", 0, 0, width, height)
+  local px, py, pw, ph = settingsPanelRect()
+  love.graphics.setColor(0.05, 0.09, 0.08, 0.97)
+  love.graphics.rectangle("fill", px, py, pw, ph, 14, 14)
+  love.graphics.setColor(0.35, 0.70, 0.48, 0.5)
+  love.graphics.rectangle("line", px, py, pw, ph, 14, 14)
+  love.graphics.setFont(game.fonts.title or game.fonts.button)
+  love.graphics.setColor(0.48, 0.95, 0.62)
+  love.graphics.printf("AJUSTES", px, py + 16, pw, "center")
+
+  local mx, my = toVirtual(love.mouse.getPosition())
+  local vals = { Audio.getMusicVol(), Audio.getSfxVol() }
+  local names = { "Música", "Efectos" }
+  for i = 1, 2 do
+    local tx, ty, tw, th = settingsSliderRect(i)
+    love.graphics.setFont(game.fonts.small)
+    love.graphics.setColor(0.86, 0.93, 0.90)
+    love.graphics.print(names[i], tx, ty - 22)
+    love.graphics.printf(math.floor(vals[i] * 100 + 0.5) .. "%", tx, ty - 22, tw, "right")
+    love.graphics.setColor(0.14, 0.20, 0.18, 0.9)
+    love.graphics.rectangle("fill", tx, ty, tw, th, 4, 4)
+    love.graphics.setColor(0.40, 0.85, 0.55)
+    love.graphics.rectangle("fill", tx, ty, tw * vals[i], th, 4, 4)
+    local kx = tx + tw * vals[i]
+    love.graphics.setColor(0.92, 0.99, 0.95)
+    love.graphics.circle("fill", kx, ty + th / 2, 10)
+    love.graphics.setColor(0.30, 0.58, 0.42)
+    love.graphics.circle("line", kx, ty + th / 2, 10)
+  end
+
+  local sx, sy, sw, sh = settingsMuteRect()
+  local muted = Audio.isMuted()
+  love.graphics.setColor(muted and 0.32 or 0.10, muted and 0.10 or 0.26, muted and 0.10 or 0.18, 0.92)
+  love.graphics.rectangle("fill", sx, sy, sw, sh, 10, 10)
+  love.graphics.setColor(0.45, 0.70, 0.52, 0.7)
+  love.graphics.rectangle("line", sx, sy, sw, sh, 10, 10)
+  love.graphics.setFont(game.fonts.button)
+  love.graphics.setColor(0.92, 0.98, 0.94)
+  love.graphics.printf(muted and "Silencio: ACTIVADO" or "Silencio: desactivado", sx, sy + sh / 2 - 10, sw, "center")
+
+  local bx, by, bw, bh = settingsBackRect()
+  local hover = (not game.realMobile) and isInsideRect(mx, my, bx, by, bw, bh)
+  love.graphics.setColor(0.10, 0.30, 0.18, 0.92)
+  love.graphics.rectangle("fill", bx, by, bw, bh, 10, 10)
+  love.graphics.setColor(hover and 0.55 or 0.35, 0.80, 0.50, 0.8)
+  love.graphics.rectangle("line", bx, by, bw, bh, 10, 10)
+  love.graphics.setColor(0.92, 0.98, 0.94)
+  love.graphics.printf("Volver", bx, by + bh / 2 - 10, bw, "center")
+end
+
 -- Dibuja al niño sentado en la hierba contemplando la luna en el cielo
 local function drawSittingPlayer(x, y, scale)
   local s = scale or 1.2
@@ -4206,6 +4384,23 @@ local function drawMenu()
   love.graphics.print("[ Alerta de Miedo ]", labelX, rows[3])
   love.graphics.setColor(1.0, 0.78, 0.78)
   love.graphics.print("No dejes que el miedo llegue al 100%", descX, rows[3])
+
+  -- Botón de Ajustes (engranaje) en la esquina superior derecha del menú
+  local gx, gy, gw, gh = menuGearRect()
+  local gmx, gmy = toVirtual(love.mouse.getPosition())
+  local ghover = (not game.realMobile) and isInsideRect(gmx, gmy, gx, gy, gw, gh)
+  love.graphics.setColor(0.06, 0.12, 0.10, 0.75)
+  love.graphics.rectangle("fill", gx, gy, gw, gh, 8, 8)
+  love.graphics.setColor(0.35, 0.70, 0.48, ghover and 0.95 or 0.55)
+  love.graphics.rectangle("line", gx, gy, gw, gh, 8, 8)
+  love.graphics.setColor(0.70, 0.92, 0.78)
+  love.graphics.setLineWidth(2)
+  for li = 0, 2 do
+    local ly = gy + 12 + li * 7
+    love.graphics.line(gx + 9, ly, gx + gw - 9, ly)
+    love.graphics.circle("fill", gx + 12 + (li % 2) * 13, ly, 2.6)
+  end
+  love.graphics.setLineWidth(1)
 
 end
 
@@ -4820,14 +5015,30 @@ function love.draw()
   love.graphics.scale(game.scale or 1)
   if game.state == "menu" then
     drawMenu()
+  elseif game.state == "settings" and game.settingsReturn == "menu" then
+    drawMenu()
+    drawSettings()
   else
     drawWorld()
     drawNightVignette()
     drawHud()
-    if game.state == "upgrade" then
+    if game.state == "playing" then
+      local pbx, pby, pbw, pbh = pauseBtnRect()
+      love.graphics.setColor(0.06, 0.10, 0.09, 0.82)
+      love.graphics.rectangle("fill", pbx, pby, pbw, pbh, 8, 8)
+      love.graphics.setColor(0.45, 0.80, 0.55, 0.75)
+      love.graphics.rectangle("line", pbx, pby, pbw, pbh, 8, 8)
+      love.graphics.setColor(0.85, 0.95, 0.90)
+      love.graphics.rectangle("fill", pbx + pbw / 2 - 7, pby + pbh / 2 - 8, 4, 16, 1, 1)
+      love.graphics.rectangle("fill", pbx + pbw / 2 + 3, pby + pbh / 2 - 8, 4, 16, 1, 1)
+    elseif game.state == "upgrade" then
       drawUpgradeMenu()
     elseif game.state == "gameover" then
       drawGameOver()
+    elseif game.state == "paused" then
+      drawPauseMenu()
+    elseif game.state == "settings" then
+      drawSettings()
     end
   end
   love.graphics.pop()
@@ -4836,6 +5047,11 @@ end
 function love.keypressed(key)
   if key == "f2" then                        -- vista previa de la interfaz móvil en PC
     game.isMobile = not game.isMobile
+    return
+  end
+  if key == "p" then                         -- pausa rápida con teclado
+    if game.state == "playing" then pauseGame()
+    elseif game.state == "paused" then game.state = "playing" end
     return
   end
   if game.state == "menu" and (key == "return" or key == "space") then
@@ -4851,7 +5067,10 @@ function love.keypressed(key)
       selectUpgrade(3)
     end
   elseif key == "escape" then
-    if game.state == "playing" then game.state = "menu"; Audio.setScene("menu") else love.event.quit() end
+    if game.state == "playing" then pauseGame()
+    elseif game.state == "paused" then game.state = "playing"
+    elseif game.state == "settings" then game.state = game.settingsReturn or "menu"
+    else love.event.quit() end
   end
 end
 
@@ -4861,10 +5080,15 @@ function love.mousepressed(x, y, button)
   x, y = toVirtual(x, y)
   local width, height = screenDims()
   if game.state == "menu" and button == 1 then
+    local gx, gy, gw, gh = menuGearRect()
+    if isInsideRect(x, y, gx, gy, gw, gh) then openSettings("menu"); return end
     local btnX, btnY, btnW, btnH = menuPlayButtonRect()
     if isInsideRect(x, y, btnX, btnY, btnW, btnH) then
       resetGame()
     end
+    return
+  elseif (game.state == "paused" or game.state == "settings") and button == 1 then
+    handleOverlayPress(x, y)
     return
   elseif game.state == "gameover" and button == 1 then
     resetGame()
@@ -4880,6 +5104,11 @@ function love.mousepressed(x, y, button)
     return
   elseif game.state ~= "playing" then
     return
+  end
+
+  if button == 1 then
+    local pbx, pby, pbw, pbh = pauseBtnRect()
+    if isInsideRect(x, y, pbx, pby, pbw, pbh) then pauseGame(); return end
   end
 
   local leftX, rightX, centerY, radius = joystickGeometry()
@@ -4898,6 +5127,7 @@ end
 function love.mousemoved(x, y)
   if game.realMobile then return end
   x, y = toVirtual(x, y)
+  if game.state == "settings" then handleOverlayDrag(x); return end
   local button = game.activeMouseButton
   local joystick = button and game.mouseJoysticks[button]
   if game.state ~= "playing" or not joystick then return end
@@ -4911,6 +5141,7 @@ function love.mousemoved(x, y)
 end
 
 function love.mousereleased(_, _, button)
+  game.sliderDrag = nil
   if button == 1 then game.mouseFiring = false end
   local joystick = game.mouseJoysticks[button]
   if not joystick then return end
@@ -4925,10 +5156,15 @@ function love.touchpressed(id, x, y)
   local screenX, screenY = toVirtual(x, y)
   local width, height = screenDims()
   if game.state == "menu" then
+    local gx, gy, gw, gh = menuGearRect()
+    if isInsideRect(screenX, screenY, gx, gy, gw, gh) then openSettings("menu"); return end
     local btnX, btnY, btnW, btnH = menuPlayButtonRect()
     if isInsideRect(screenX, screenY, btnX, btnY, btnW, btnH) then
       resetGame()
     end
+    return
+  elseif game.state == "paused" or game.state == "settings" then
+    handleOverlayPress(screenX, screenY)
     return
   elseif game.state == "gameover" then
     resetGame()
@@ -4946,6 +5182,9 @@ function love.touchpressed(id, x, y)
     return
   end
 
+  local pbx, pby, pbw, pbh = pauseBtnRect()
+  if isInsideRect(screenX, screenY, pbx, pby, pbw, pbh) then pauseGame(); return end
+
   -- Joystick flotante: la mitad de pantalla decide el lado y aparece bajo el pulgar
   local side = screenX < width / 2 and "left" or "right"
   if game[side .. "Touch"] then return end     -- ese pulgar ya está en uso
@@ -4956,6 +5195,11 @@ function love.touchpressed(id, x, y)
 end
 
 function love.touchmoved(id, x, y)
+  if game.state == "settings" then
+    local vx = toVirtual(x, y)
+    handleOverlayDrag(vx)
+    return
+  end
   local touch = game.touches[id]
   if not touch then return end
   local vx, vy = toVirtual(x, y)
@@ -4964,6 +5208,7 @@ function love.touchmoved(id, x, y)
 end
 
 function love.touchreleased(id)
+  game.sliderDrag = nil
   local touch = game.touches[id]
   if not touch then return end
   if game[touch.side .. "Touch"] == touch then
