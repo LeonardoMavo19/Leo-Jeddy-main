@@ -3797,12 +3797,14 @@ local function pauseGame()
   game.touches = {}
   game.mouseJoysticks = {}
   game.activeMouseButton = nil
+  game.uiCooldown = 0.2
   Audio.playSfx("uiClick")
 end
 
 local function openSettings(from)
   game.settingsReturn = from
   game.state = "settings"
+  game.uiCooldown = 0.2
   Audio.playSfx("uiClick")
 end
 
@@ -3815,13 +3817,14 @@ end
 
 -- Procesa un toque/clic sobre los overlays de pausa o ajustes. Devuelve true si lo consumió.
 local function handleOverlayPress(vx, vy)
+  if (game.uiCooldown or 0) > 0 then return true end   -- ignora el toque heredado tras cambiar de pantalla
   if game.state == "paused" then
     local x1, y1, w1, h1 = pauseButtonRect(1)
-    if isInsideRect(vx, vy, x1, y1, w1, h1) then game.state = "playing"; Audio.playSfx("uiClick"); return true end
+    if isInsideRect(vx, vy, x1, y1, w1, h1) then game.state = "playing"; game.uiCooldown = 0.2; Audio.playSfx("uiClick"); return true end
     local x2, y2, w2, h2 = pauseButtonRect(2)
     if isInsideRect(vx, vy, x2, y2, w2, h2) then openSettings("paused"); return true end
     local x3, y3, w3, h3 = pauseButtonRect(3)
-    if isInsideRect(vx, vy, x3, y3, w3, h3) then game.state = "menu"; Audio.setScene("menu"); Audio.playSfx("uiClick"); return true end
+    if isInsideRect(vx, vy, x3, y3, w3, h3) then game.state = "menu"; game.uiCooldown = 0.2; Audio.setScene("menu"); Audio.playSfx("uiClick"); return true end
     return true
   elseif game.state == "settings" then
     for _, key in ipairs({ "music", "sfx" }) do
@@ -3836,7 +3839,7 @@ local function handleOverlayPress(vx, vy)
     local mx, my, mw, mh = settingsMuteRect()
     if isInsideRect(vx, vy, mx, my, mw, mh) then Audio.toggleMute(); Audio.playSfx("uiClick"); return true end
     local bx, by, bw, bh = settingsBackRect()
-    if isInsideRect(vx, vy, bx, by, bw, bh) then game.state = game.settingsReturn or "menu"; Audio.playSfx("uiClick"); return true end
+    if isInsideRect(vx, vy, bx, by, bw, bh) then game.state = game.settingsReturn or "menu"; game.uiCooldown = 0.2; Audio.playSfx("uiClick"); return true end
     return true
   end
   return false
@@ -3884,6 +3887,7 @@ local function drawSettings()
   love.graphics.printf("AJUSTES", px, py + 16, pw, "center")
 
   local mx, my = toVirtual(love.mouse.getPosition())
+  local muted = Audio.isMuted()
   local vals = { Audio.getMusicVol(), Audio.getSfxVol() }
   local names = { "Música", "Efectos" }
   for i = 1, 2 do
@@ -3894,7 +3898,7 @@ local function drawSettings()
     love.graphics.printf(math.floor(vals[i] * 100 + 0.5) .. "%", tx, ty - 22, tw, "right")
     love.graphics.setColor(0.14, 0.20, 0.18, 0.9)
     love.graphics.rectangle("fill", tx, ty, tw, th, 4, 4)
-    love.graphics.setColor(0.40, 0.85, 0.55)
+    if muted then love.graphics.setColor(0.33, 0.40, 0.37) else love.graphics.setColor(0.40, 0.85, 0.55) end
     love.graphics.rectangle("fill", tx, ty, tw * vals[i], th, 4, 4)
     local kx = tx + tw * vals[i]
     love.graphics.setColor(0.92, 0.99, 0.95)
@@ -3904,14 +3908,30 @@ local function drawSettings()
   end
 
   local sx, sy, sw, sh = settingsMuteRect()
-  local muted = Audio.isMuted()
-  love.graphics.setColor(muted and 0.32 or 0.10, muted and 0.10 or 0.26, muted and 0.10 or 0.18, 0.92)
+  if muted then love.graphics.setColor(0.46, 0.13, 0.13, 0.96) else love.graphics.setColor(0.10, 0.28, 0.18, 0.92) end
   love.graphics.rectangle("fill", sx, sy, sw, sh, 10, 10)
-  love.graphics.setColor(0.45, 0.70, 0.52, 0.7)
+  love.graphics.setColor(muted and 0.95 or 0.45, muted and 0.45 or 0.75, muted and 0.45 or 0.52, 0.85)
   love.graphics.rectangle("line", sx, sy, sw, sh, 10, 10)
+  -- icono de bocina (tachada cuando está silenciado)
+  local icx, icy = sx + 34, sy + sh / 2
+  love.graphics.setColor(0.96, 0.98, 0.96)
+  love.graphics.rectangle("fill", icx - 11, icy - 4, 5, 8)
+  love.graphics.polygon("fill", icx - 6, icy - 4, icx, icy - 10, icx, icy + 10, icx - 6, icy + 4)
+  if muted then
+    love.graphics.setColor(1.0, 0.62, 0.62)
+    love.graphics.setLineWidth(2.6)
+    love.graphics.line(icx + 4, icy - 9, icx + 15, icy + 9)
+    love.graphics.setLineWidth(1)
+  else
+    love.graphics.setColor(0.62, 0.96, 0.74)
+    love.graphics.setLineWidth(2.2)
+    love.graphics.arc("line", "open", icx + 2, icy, 7, -0.55, 0.55)
+    love.graphics.arc("line", "open", icx + 2, icy, 11, -0.55, 0.55)
+    love.graphics.setLineWidth(1)
+  end
   love.graphics.setFont(game.fonts.button)
-  love.graphics.setColor(0.92, 0.98, 0.94)
-  love.graphics.printf(muted and "Silencio: ACTIVADO" or "Silencio: desactivado", sx, sy + sh / 2 - 10, sw, "center")
+  love.graphics.setColor(0.97, 0.99, 0.97)
+  love.graphics.printf(muted and "SONIDO SILENCIADO" or "Sonido activado", sx + 28, sy + sh / 2 - 10, sw - 52, "center")
 
   local bx, by, bw, bh = settingsBackRect()
   local hover = (not game.realMobile) and isInsideRect(mx, my, bx, by, bw, bh)
@@ -4981,6 +5001,7 @@ end
 
 function love.update(dt)
   updateScale()
+  game.uiCooldown = math.max(0, (game.uiCooldown or 0) - dt)   -- anti-rebote entre overlays
   if game.state == "playing" then
     updateGame(dt)
   else
