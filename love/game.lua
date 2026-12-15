@@ -753,8 +753,8 @@ local function resetGame()
     candleAngle = 0,
     animasReviveUsed = false,
     abilityCD = { 0, 0, 0 },   -- recarga restante de cada slot (0 = lista)
-    unlocked = { silbon = true, llorona = true, animas = true },  -- se desbloquea el resto venciendo jefes
-    equipped = { "silbon", "llorona", "animas" },                 -- 3 habilidades activas equipadas
+    unlocked = {},             -- todas bloqueadas al empezar; se desbloquean venciendo jefes
+    equipped = {},             -- hasta 3 habilidades activas (se equipan al desbloquear)
   }
   game.fear = 0
   game.elapsed = 0
@@ -1687,6 +1687,10 @@ local function updateGame(dt)
         local aKey = ABILITY_KEY_BY_BOSS[defeated.bossId]
         if aKey and game.player.unlocked and not game.player.unlocked[aKey] then
           game.player.unlocked[aKey] = true
+          -- Equiparla automáticamente si queda algún slot libre (máximo 3)
+          if game.player.equipped and #game.player.equipped < 3 then
+            table.insert(game.player.equipped, aKey)
+          end
           addFloatingText("¡HABILIDAD DESBLOQUEADA!", game.player.x, game.player.y - 60, { 0.95, 0.9, 0.4 })
         end
       end
