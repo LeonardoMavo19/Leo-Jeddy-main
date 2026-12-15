@@ -8,7 +8,7 @@ local BOSS_LEGENDARY_SKILLS = {
     category = "HABILIDAD DE JEFE",
     icon = "[SILBATO]",
     color = { 0.96, 0.85, 0.35 },
-    desc = "Emites el silbido ancestral llanero cada 7s: una espiral dorada que paraliza a los monstruos en pantalla por 2.5s.",
+    desc = "Habilidad activa: toca su botón para soltar el silbido ancestral llanero y paralizar a los monstruos cercanos durante 2.5s. Recarga: 14s.",
     apply = function(player, game)
       player.bossSkills = player.bossSkills or {}
       player.bossSkills["boss_silbon"] = true
@@ -21,7 +21,7 @@ local BOSS_LEGENDARY_SKILLS = {
     category = "HABILIDAD DE JEFE",
     icon = "[LLANTO]",
     color = { 0.45, 0.85, 1.00 },
-    desc = "Al recibir miedo o cada 8s, desatas un grito desgarrador con tsunami de agua cian que empuja enemigos y baja 30% de miedo.",
+    desc = "Habilidad activa: toca su botón para desatar el alarido, un tsunami de agua cian que empuja a los enemigos y baja un 30% el miedo. Recarga: 11s.",
     apply = function(player, game)
       player.bossSkills = player.bossSkills or {}
       player.bossSkills["boss_llorona"] = true
@@ -34,7 +34,7 @@ local BOSS_LEGENDARY_SKILLS = {
     category = "HABILIDAD DE JEFE",
     icon = "[GARRAS]",
     color = { 1.00, 0.35, 0.28 },
-    desc = "Tus piedras se convierten en zarpazos carmesi ardientes con perforacion infinita y empuje descomunal (+150%).",
+    desc = "Habilidad activa: toca su botón para lanzar un zarpazo carmesí que hiere con fuerza y empuja a los enemigos cercanos. Recarga: 10s.",
     apply = function(player, game)
       player.bossSkills = player.bossSkills or {}
       player.bossSkills["boss_cabron"] = true
@@ -47,7 +47,7 @@ local BOSS_LEGENDARY_SKILLS = {
     category = "HABILIDAD DE JEFE",
     icon = "[DUENDE]",
     color = { 0.48, 0.95, 0.45 },
-    desc = "Enemigos derrotados sueltan pepitas de oro curativas y tienes un 35% de probabilidad de esquivar golpes teletransportandote.",
+    desc = "Habilidad activa: toca su botón para parpadear (teletransporte) y escapar del peligro, bajando además algo de miedo. Recarga: 7s.",
     apply = function(player, game)
       player.bossSkills = player.bossSkills or {}
       player.bossSkills["boss_duendes"] = true
@@ -60,7 +60,7 @@ local BOSS_LEGENDARY_SKILLS = {
     category = "HABILIDAD DE JEFE",
     icon = "[CIRIO]",
     color = { 0.88, 0.94, 0.98 },
-    desc = "Un cirio bendito te orbita permanentemente quemando monstruos cercanos e impidiendo la derrota si el miedo llega al 100%.",
+    desc = "Habilidad activa: toca su botón para liberar una nova bendita que quema a los enemigos a tu alrededor y baja el miedo. Recarga: 9s.",
     apply = function(player, game)
       player.bossSkills = player.bossSkills or {}
       player.bossSkills["boss_animas"] = true
@@ -73,7 +73,7 @@ local BOSS_LEGENDARY_SKILLS = {
     category = "HABILIDAD DE JEFE",
     icon = "[ESTRELLAS]",
     color = { 0.88, 0.48, 0.98 },
-    desc = "Cada piedra que lanzas dispara 2 estrellas magicas moradas teledirigidas que persiguen a los monstruos automaticamente.",
+    desc = "Habilidad activa: toca su botón para invocar un aquelarre de estrellas moradas que aturde e hiere a todos los enemigos cercanos. Recarga: 8s.",
     apply = function(player, game)
       player.bossSkills = player.bossSkills or {}
       player.bossSkills["boss_brujas"] = true
@@ -3427,63 +3427,107 @@ local function drawBossFace(key, cx, cy, r, bright)
   local f = bright and 1 or 0.42
   local function C(rr, gg, bb, aa) love.graphics.setColor(rr * f, gg * f, bb * f, aa or 1) end
   local s = r / 20
-  if key == "silbon" then                       -- calavera con sombrero de ala ancha
-    C(0.92, 0.90, 0.80); love.graphics.circle("fill", cx, cy + 2 * s, 10 * s)
-    C(0.08, 0.08, 0.10)
-    love.graphics.circle("fill", cx - 4 * s, cy + 1 * s, 2.6 * s)
-    love.graphics.circle("fill", cx + 4 * s, cy + 1 * s, 2.6 * s)
-    love.graphics.polygon("fill", cx - 1.3 * s, cy + 5 * s, cx + 1.3 * s, cy + 5 * s, cx, cy + 7.5 * s)
+  local lw = math.max(1, 1.5 * s)
+  if key == "silbon" then                       -- calavera llanera con sombrero de ala ancha
+    -- Sombrero (detrás)
+    C(col[1] * 0.55, col[2] * 0.46, col[3] * 0.18)
+    love.graphics.ellipse("fill", cx, cy - 4.5 * s, 14.5 * s, 3.4 * s)                          -- ala
     C(col[1], col[2], col[3])
-    love.graphics.ellipse("fill", cx, cy - 6 * s, 15 * s, 3.2 * s)
-    love.graphics.ellipse("fill", cx, cy - 8 * s, 7 * s, 4.5 * s)
-  elseif key == "llorona" then                  -- rostro con velo y lágrima
-    C(0.80, 0.86, 0.88); love.graphics.circle("fill", cx, cy + 2 * s, 9 * s)
-    C(col[1], col[2], col[3]); love.graphics.setLineWidth(3 * s)
-    love.graphics.arc("line", "open", cx, cy + 2 * s, 12 * s, math.pi * 1.15, math.pi * 1.85)
-    C(0.10, 0.12, 0.16); love.graphics.setLineWidth(1.6 * s)
-    love.graphics.arc("line", "open", cx - 4 * s, cy + 1 * s, 2.4 * s, math.pi * 0.1, math.pi * 0.9)
-    love.graphics.arc("line", "open", cx + 4 * s, cy + 1 * s, 2.4 * s, math.pi * 0.1, math.pi * 0.9)
-    love.graphics.setLineWidth(1)
-    C(col[1], col[2], col[3]); love.graphics.circle("fill", cx - 4 * s, cy + 6 * s, 1.8 * s)
-  elseif key == "cabron" then                   -- bestia con cuernos y ojos furiosos
-    C(col[1] * 0.5, col[2] * 0.5, col[3] * 0.5); love.graphics.circle("fill", cx, cy + 2 * s, 9 * s)
-    C(col[1], col[2], col[3])
-    love.graphics.polygon("fill", cx - 7 * s, cy - 3 * s, cx - 11 * s, cy - 11 * s, cx - 4 * s, cy - 5 * s)
-    love.graphics.polygon("fill", cx + 7 * s, cy - 3 * s, cx + 11 * s, cy - 11 * s, cx + 4 * s, cy - 5 * s)
-    C(1.0, 0.85, 0.2)
-    love.graphics.polygon("fill", cx - 6 * s, cy, cx - 1.5 * s, cy + 1.5 * s, cx - 6 * s, cy + 2.5 * s)
-    love.graphics.polygon("fill", cx + 6 * s, cy, cx + 1.5 * s, cy + 1.5 * s, cx + 6 * s, cy + 2.5 * s)
-    C(0.10, 0.05, 0.05); love.graphics.rectangle("fill", cx - 4 * s, cy + 6 * s, 8 * s, 1.6 * s)
-  elseif key == "duendes" then                  -- duende con gorro puntiagudo
-    C(0.70, 0.90, 0.55); love.graphics.circle("fill", cx, cy + 3 * s, 8 * s)
-    C(col[1], col[2], col[3])
-    love.graphics.polygon("fill", cx - 8 * s, cy - 3 * s, cx + 8 * s, cy - 3 * s, cx + 3 * s, cy - 13 * s)
-    love.graphics.ellipse("fill", cx, cy - 3 * s, 9 * s, 2.2 * s)
-    C(0.08, 0.10, 0.06)
-    love.graphics.circle("fill", cx - 3 * s, cy + 2 * s, 1.6 * s)
-    love.graphics.circle("fill", cx + 3 * s, cy + 2 * s, 1.6 * s)
-    love.graphics.setLineWidth(1.6 * s)
-    love.graphics.arc("line", "open", cx, cy + 4 * s, 3.5 * s, math.pi * 0.1, math.pi * 0.9)
-    love.graphics.setLineWidth(1)
-  elseif key == "animas" then                   -- ánima: fantasma pálido con llama
-    C(0.88, 0.92, 0.96)
-    love.graphics.circle("fill", cx, cy + 1 * s, 8.5 * s)
-    love.graphics.polygon("fill", cx - 8.5 * s, cy + 1 * s, cx + 8.5 * s, cy + 1 * s, cx + 8.5 * s, cy + 9 * s,
-      cx + 4 * s, cy + 6 * s, cx, cy + 9 * s, cx - 4 * s, cy + 6 * s, cx - 8.5 * s, cy + 9 * s)
-    C(0.20, 0.25, 0.30)
-    love.graphics.circle("fill", cx - 3 * s, cy, 1.7 * s)
-    love.graphics.circle("fill", cx + 3 * s, cy, 1.7 * s)
-    C(col[1], col[2], col[3])
-    love.graphics.polygon("fill", cx, cy - 13 * s, cx + 2.5 * s, cy - 8 * s, cx, cy - 6 * s, cx - 2.5 * s, cy - 8 * s)
+    love.graphics.polygon("fill", cx - 6.5 * s, cy - 4.5 * s, cx + 6.5 * s, cy - 4.5 * s, cx + 4.3 * s, cy - 12 * s, cx - 4.3 * s, cy - 12 * s)  -- copa
+    C(col[1] * 0.5, col[2] * 0.42, col[3] * 0.16)
+    love.graphics.rectangle("fill", cx - 6.5 * s, cy - 6 * s, 13 * s, 1.8 * s)                  -- cinta
+    -- Cráneo + mandíbula
+    C(0.95, 0.93, 0.85)
+    love.graphics.circle("fill", cx, cy + 3 * s, 9 * s)
+    love.graphics.rectangle("fill", cx - 3.5 * s, cy + 9 * s, 7 * s, 4.5 * s, 2 * s, 2 * s)
+    C(0.78, 0.75, 0.66); love.graphics.setLineWidth(lw)
+    love.graphics.circle("line", cx, cy + 3 * s, 9 * s)
+    -- Cuencas, nariz, dientes
+    C(0.09, 0.10, 0.13)
+    love.graphics.ellipse("fill", cx - 3.6 * s, cy + 2.4 * s, 2.5 * s, 3.1 * s)
+    love.graphics.ellipse("fill", cx + 3.6 * s, cy + 2.4 * s, 2.5 * s, 3.1 * s)
+    love.graphics.polygon("fill", cx - 1.1 * s, cy + 6 * s, cx + 1.1 * s, cy + 6 * s, cx, cy + 8 * s)
+    C(0.74, 0.72, 0.63); love.graphics.setLineWidth(math.max(1, s))
+    love.graphics.line(cx - 2 * s, cy + 9.5 * s, cx - 2 * s, cy + 12.8 * s)
+    love.graphics.line(cx, cy + 9.5 * s, cx, cy + 12.8 * s)
+    love.graphics.line(cx + 2 * s, cy + 9.5 * s, cx + 2 * s, cy + 12.8 * s)
+
+  elseif key == "llorona" then                  -- rostro doliente enmarcado por un manto cian
+    C(col[1] * 0.78, col[2] * 0.88, col[3])
+    love.graphics.circle("fill", cx, cy + 1 * s, 10.5 * s)                                       -- capucha
+    C(col[1], col[2], col[3]); love.graphics.setLineWidth(lw)
+    love.graphics.circle("line", cx, cy + 1 * s, 10.5 * s)
+    C(0.91, 0.93, 0.91)
+    love.graphics.circle("fill", cx, cy + 3 * s, 7.6 * s)                                        -- rostro
+    C(0.12, 0.16, 0.22); love.graphics.setLineWidth(math.max(1, 1.3 * s))
+    love.graphics.arc("line", "open", cx - 3 * s, cy + 1.6 * s, 2.3 * s, math.pi * 0.15, math.pi * 0.85)
+    love.graphics.arc("line", "open", cx + 3 * s, cy + 1.6 * s, 2.3 * s, math.pi * 0.15, math.pi * 0.85)
+    C(0.60, 0.92, 1.0)
+    love.graphics.polygon("fill", cx - 3 * s, cy + 4 * s, cx - 4.2 * s, cy + 7.5 * s, cx - 1.8 * s, cy + 7.5 * s)  -- lágrima
+
+  elseif key == "cabron" then                   -- bestia cambiaformas con cuernos
+    C(col[1] * 0.9, col[2] * 0.5, col[3] * 0.4)
+    love.graphics.polygon("fill", cx - 5 * s, cy - 4.5 * s, cx - 10 * s, cy - 13 * s, cx - 2.5 * s, cy - 6.5 * s)  -- cuernos
+    love.graphics.polygon("fill", cx + 5 * s, cy - 4.5 * s, cx + 10 * s, cy - 13 * s, cx + 2.5 * s, cy - 6.5 * s)
+    C(col[1] * 0.5, col[2] * 0.2, col[3] * 0.18)
+    love.graphics.circle("fill", cx, cy + 2 * s, 9 * s)
+    C(col[1], col[2], col[3]); love.graphics.setLineWidth(lw)
+    love.graphics.circle("line", cx, cy + 2 * s, 9 * s)
+    C(1.0, 0.82, 0.18)                                                                           -- ojos furiosos
+    love.graphics.polygon("fill", cx - 6 * s, cy, cx - 1.8 * s, cy + 1.6 * s, cx - 6 * s, cy + 2.8 * s)
+    love.graphics.polygon("fill", cx + 6 * s, cy, cx + 1.8 * s, cy + 1.6 * s, cx + 6 * s, cy + 2.8 * s)
+    C(0.10, 0.05, 0.05); love.graphics.ellipse("fill", cx, cy + 7 * s, 4 * s, 2.2 * s)           -- hocico
+    C(0.96, 0.95, 0.9)                                                                           -- colmillos
+    love.graphics.polygon("fill", cx - 2.4 * s, cy + 6.4 * s, cx - 1.4 * s, cy + 6.4 * s, cx - 1.9 * s, cy + 9 * s)
+    love.graphics.polygon("fill", cx + 2.4 * s, cy + 6.4 * s, cx + 1.4 * s, cy + 6.4 * s, cx + 1.9 * s, cy + 9 * s)
+
+  elseif key == "duendes" then                  -- duende travieso con gorro flojo
+    C(0.45, 0.78, 0.4)                                                                           -- orejas
+    love.graphics.polygon("fill", cx - 6.5 * s, cy + 1 * s, cx - 11 * s, cy - 1 * s, cx - 6 * s, cy + 4.5 * s)
+    love.graphics.polygon("fill", cx + 6.5 * s, cy + 1 * s, cx + 11 * s, cy - 1 * s, cx + 6 * s, cy + 4.5 * s)
+    C(0.58, 0.88, 0.5); love.graphics.circle("fill", cx, cy + 3 * s, 7.8 * s)                    -- cara
+    C(0.34, 0.64, 0.3); love.graphics.setLineWidth(lw)
+    love.graphics.circle("line", cx, cy + 3 * s, 7.8 * s)
+    C(col[1], col[2], col[3])                                                                    -- gorro inclinado
+    love.graphics.polygon("fill", cx - 7 * s, cy - 2 * s, cx + 7 * s, cy - 2 * s, cx + 9 * s, cy - 13 * s)
+    C(0.92, 1.0, 0.86); love.graphics.circle("fill", cx + 9 * s, cy - 13 * s, 2 * s)             -- pompón
+    C(0.08, 0.14, 0.06)
+    love.graphics.circle("fill", cx - 3 * s, cy + 2.5 * s, 1.5 * s)
+    love.graphics.circle("fill", cx + 3 * s, cy + 2.5 * s, 1.5 * s)
+    love.graphics.setLineWidth(math.max(1, 1.3 * s))
+    love.graphics.arc("line", "open", cx, cy + 4 * s, 3.3 * s, math.pi * 0.12, math.pi * 0.88)
+
+  elseif key == "animas" then                   -- ánima: espíritu con cirio flotante
+    C(col[1], col[2], col[3], 0.16 * f); love.graphics.circle("fill", cx, cy + 1 * s, 11 * s)    -- aura
+    C(0.90, 0.93, 0.97)
+    love.graphics.circle("fill", cx, cy + 1 * s, 8 * s)
+    love.graphics.polygon("fill", cx - 8 * s, cy + 1 * s, cx + 8 * s, cy + 1 * s, cx + 8 * s, cy + 8 * s,
+      cx + 4.5 * s, cy + 5.5 * s, cx + 1.5 * s, cy + 8 * s, cx - 1.5 * s, cy + 5.5 * s, cx - 4.5 * s, cy + 8 * s, cx - 8 * s, cy + 5.5 * s)
+    C(0.28, 0.34, 0.42)
+    love.graphics.ellipse("fill", cx - 3 * s, cy, 1.5 * s, 2 * s)
+    love.graphics.ellipse("fill", cx + 3 * s, cy, 1.5 * s, 2 * s)
+    C(1.0, 0.72, 0.22)                                                                           -- llama (exterior)
+    love.graphics.polygon("fill", cx, cy - 13.5 * s, cx + 3 * s, cy - 8 * s, cx, cy - 5.5 * s, cx - 3 * s, cy - 8 * s)
+    C(1.0, 0.96, 0.6)                                                                            -- llama (interior)
+    love.graphics.polygon("fill", cx, cy - 11.5 * s, cx + 1.4 * s, cy - 8 * s, cx, cy - 6.5 * s, cx - 1.4 * s, cy - 8 * s)
+
   elseif key == "brujas" then                   -- bruja con sombrero y nariz ganchuda
-    C(0.72, 0.80, 0.60); love.graphics.circle("fill", cx, cy + 3 * s, 8 * s)
+    C(0.66, 0.78, 0.55); love.graphics.circle("fill", cx, cy + 4 * s, 7.2 * s)                   -- cara
+    C(0.42, 0.55, 0.34); love.graphics.setLineWidth(lw)
+    love.graphics.circle("line", cx, cy + 4 * s, 7.2 * s)
+    C(0.58, 0.68, 0.46)                                                                          -- nariz ganchuda
+    love.graphics.polygon("fill", cx, cy + 3 * s, cx + 5 * s, cy + 5 * s, cx + 1 * s, cy + 6.5 * s)
+    C(0.08, 0.12, 0.06); love.graphics.circle("fill", cx - 2.5 * s, cy + 3 * s, 1.6 * s)         -- ojo
+    love.graphics.setLineWidth(math.max(1, 1.2 * s))
+    love.graphics.arc("line", "open", cx - 1 * s, cy + 6.5 * s, 2 * s, math.pi * 1.15, math.pi * 1.85)  -- boca
+    C(col[1] * 0.72, col[2] * 0.38, col[3] * 0.82)
+    love.graphics.ellipse("fill", cx, cy - 2 * s, 12 * s, 2.8 * s)                               -- ala del sombrero
     C(col[1], col[2], col[3])
-    love.graphics.ellipse("fill", cx, cy - 3 * s, 12 * s, 2.6 * s)
-    love.graphics.polygon("fill", cx - 7 * s, cy - 3 * s, cx + 5 * s, cy - 3 * s, cx - 2 * s, cy - 14 * s)
-    C(0.08, 0.10, 0.06); love.graphics.circle("fill", cx - 2 * s, cy + 2 * s, 1.7 * s)
-    C(0.55, 0.65, 0.42)
-    love.graphics.polygon("fill", cx + 1 * s, cy + 2 * s, cx + 6 * s, cy + 4 * s, cx + 1 * s, cy + 5.5 * s)
+    love.graphics.polygon("fill", cx - 6.5 * s, cy - 2 * s, cx + 4.5 * s, cy - 2 * s, cx + 1 * s, cy - 11 * s, cx - 3 * s, cy - 13 * s)  -- cono doblado
+    C(col[1] * 0.58, col[2] * 0.3, col[3] * 0.68)
+    love.graphics.rectangle("fill", cx - 5.5 * s, cy - 3.6 * s, 9 * s, 1.8 * s)                  -- cinta
   end
+  love.graphics.setLineWidth(1)
 end
 
 -- Botones de las 3 habilidades EQUIPADAS, en arco alrededor del joystick derecho
