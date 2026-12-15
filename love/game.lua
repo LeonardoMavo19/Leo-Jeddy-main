@@ -3076,13 +3076,15 @@ local function drawGround()
     love.graphics.ellipse("fill", mp.x, mp.y, mp.rx * 0.55, mp.ry * 0.55)
   end
 
-  -- Claros de tierra desgastada
+  -- Claros de tierra desgastada: degradado suave (bordes difuminados) en tono frío
+  -- que se funde con el bosque, en vez de un disco marrón de borde duro.
   for _, d in ipairs(game.groundDecor or {}) do
     if d.kind == "clearing" then
-      love.graphics.setColor(0.070, 0.058, 0.044, 0.45)
-      love.graphics.ellipse("fill", d.x, d.y, d.rx, d.ry)
-      love.graphics.setColor(0.085, 0.070, 0.050, 0.35)
-      love.graphics.ellipse("fill", d.x + d.sh * 10, d.y - d.sh * 6, d.rx * 0.6, d.ry * 0.6)
+      local rings = 8
+      for k = rings, 1, -1 do
+        love.graphics.setColor(0.108, 0.122, 0.092, 0.034)
+        love.graphics.ellipse("fill", d.x, d.y, d.rx * k / rings, d.ry * k / rings)
+      end
     end
   end
 
