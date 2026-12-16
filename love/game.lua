@@ -1342,7 +1342,7 @@ local function updateMonster(enemy, dt)
           color = (enemy.palette and enemy.palette.glow) or { 0.5, 1, 0.5 },
           radius = 12, maxRadius = 95, life = 0.5,
         })
-        if dist < 80 then damagePlayerFear(enemy.touchDmg); enemy.touchCD = 1.2 end
+        if dist < 80 then damagePlayerFear(enemy.touchDmg or 8); enemy.touchCD = 1.2 end
       end
     else -- slam recovery
       enemy.stateTimer = enemy.stateTimer - dt
@@ -3656,6 +3656,7 @@ local function drawEnemy(enemy)
       love.graphics.circle("fill", 0, -20, 15)
     end
     love.graphics.pop()
+    drawMiniHpBar(enemy)
     return
   end
 
