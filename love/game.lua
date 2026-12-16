@@ -876,6 +876,20 @@ local function resetGame()
     table.insert(game.moonPools, { x = x, y = y, rx = 150 + love.math.random() * 120, ry = 100 + love.math.random() * 90 })
   end
 
+  -- Bancos de niebla que se arrastran por el bosque (atmósfera tenebrosa)
+  game.fogBanks = {}
+  for _ = 1, 10 do
+    table.insert(game.fogBanks, {
+      x = love.math.random() * game.worldWidth,
+      y = love.math.random() * game.worldHeight,
+      rx = 180 + love.math.random() * 170,
+      ry = 72 + love.math.random() * 78,
+      drift = (love.math.random() < 0.5 and -1 or 1) * (5 + love.math.random() * 9),
+      seed = love.math.random() * 30,
+      a = 0.030 + love.math.random() * 0.030,
+    })
+  end
+
   game.fireflies = {}
   for _ = 1, 35 do
     table.insert(game.fireflies, {
@@ -887,21 +901,32 @@ local function resetGame()
     })
   end
 
-  local treePositions = {
-    { 0.08, 0.12, 1.0 }, { 0.28, 0.08, 0.72 }, { 0.53, 0.15, 0.86 },
-    { 0.78, 0.09, 1.12 }, { 0.94, 0.23, 0.76 }, { 0.13, 0.41, 0.72 },
-    { 0.90, 0.52, 1.0 }, { 0.06, 0.73, 1.08 }, { 0.31, 0.88, 0.90 },
-    { 0.59, 0.82, 1.12 }, { 0.83, 0.91, 0.86 },
-  }
+  -- Bosque DENSO: muchos árboles dispersos, más grandes hacia los bordes para
+  -- enmarcar el claro central (donde aparece el jugador) y que lea como bosque.
   game.trees = {}
-  for _, position in ipairs(treePositions) do
-    table.insert(game.trees, {
-      x = game.worldWidth * position[1],
-      y = game.worldHeight * position[2],
-      width = 22 * position[3],
-      height = 50 * position[3],
-      scale = position[3] * 0.75,
-    })
+  do
+    local cx, cy = game.worldWidth / 2, game.worldHeight / 2
+    local target, placed, attempts = 32, 0, 0
+    while placed < target and attempts < 500 do
+      attempts = attempts + 1
+      local x = 36 + love.math.random() * (game.worldWidth - 72)
+      local y = 36 + love.math.random() * (game.worldHeight - 72)
+      if length(x - cx, y - cy) > 185 then                 -- deja despejado el claro inicial
+        local edge = math.min(x, game.worldWidth - x, y, game.worldHeight - y)
+        local big = edge < 170
+        local sc = big and (1.15 + love.math.random() * 0.55) or (0.72 + love.math.random() * 0.48)
+        local ok = true
+        for _, tr in ipairs(game.trees) do
+          if length(tr.x - x, tr.y - y) < 76 then ok = false; break end
+        end
+        if ok then
+          table.insert(game.trees, {
+            x = x, y = y, width = 22 * sc, height = 50 * sc, scale = sc * 0.8,
+          })
+          placed = placed + 1
+        end
+      end
+    end
   end
 
   startWave(1)
@@ -2062,29 +2087,35 @@ end
 local function drawTree(tree)
   local scale, x, y = tree.scale, tree.x, tree.y
   -- Sombra nocturna profunda sobre el suelo
-  love.graphics.setColor(0.015, 0.035, 0.03, 0.65)
-  love.graphics.ellipse("fill", x, y - 2 * scale, 26 * scale, 7.5 * scale)
+  love.graphics.setColor(0.012, 0.030, 0.026, 0.62)
+  love.graphics.ellipse("fill", x, y - 2 * scale, 28 * scale, 8 * scale)
 
-  -- Tronco de corteza nocturna oscura
-  love.graphics.setColor(0.12, 0.09, 0.07)
-  love.graphics.rectangle("fill", x - 7 * scale, y - 25 * scale, 14 * scale, 25 * scale, 4 * scale, 4 * scale)
-  love.graphics.setColor(0.18, 0.14, 0.10)
-  love.graphics.rectangle("fill", x - 3 * scale, y - 23 * scale, 3 * scale, 20 * scale, 1 * scale, 1 * scale)
+  -- Halo frío de luna detrás de la copa: separa la silueta del fondo negro
+  love.graphics.setColor(0.10, 0.17, 0.18, 0.11)
+  love.graphics.circle("fill", x, y - 52 * scale, 36 * scale)
 
-  -- Follaje nocturno oscuro (pino de medianoche)
-  love.graphics.setColor(0.035, 0.075, 0.060)
-  love.graphics.circle("fill", x, y - 48 * scale, 23 * scale)
-  love.graphics.circle("fill", x - 14 * scale, y - 43 * scale, 16 * scale)
-  love.graphics.circle("fill", x + 14 * scale, y - 43 * scale, 16 * scale)
+  -- Tronco de corteza nocturna
+  love.graphics.setColor(0.14, 0.10, 0.08)
+  love.graphics.rectangle("fill", x - 7 * scale, y - 28 * scale, 14 * scale, 28 * scale, 4 * scale, 4 * scale)
+  love.graphics.setColor(0.20, 0.15, 0.11)
+  love.graphics.rectangle("fill", x - 3 * scale, y - 26 * scale, 3 * scale, 22 * scale, 1 * scale, 1 * scale)
 
-  -- Capa media de hojas
-  love.graphics.setColor(0.055, 0.115, 0.090)
-  love.graphics.circle("fill", x - 3 * scale, y - 51 * scale, 18 * scale)
-  love.graphics.circle("fill", x + 12 * scale, y - 48 * scale, 12 * scale)
+  -- Follaje de pino: capas apiladas, de base ancha a copa angosta
+  local function clump(ox, oy, r, c)
+    love.graphics.setColor(c[1], c[2], c[3])
+    love.graphics.circle("fill", x + ox * scale, y + oy * scale, r * scale)
+  end
+  local base = { 0.042, 0.092, 0.074 }
+  local mid  = { 0.066, 0.132, 0.104 }
+  local top  = { 0.090, 0.165, 0.128 }
+  clump(0, -34, 26, base); clump(-16, -40, 17, base); clump(16, -40, 17, base)
+  clump(-4, -50, 20, mid); clump(12, -48, 13, mid)
+  clump(0, -62, 14, top)
 
-  -- Brillo plateado de luz de luna en la copa superior
-  love.graphics.setColor(0.14, 0.26, 0.24, 0.70)
-  love.graphics.circle("fill", x - 9 * scale, y - 58 * scale, 7 * scale)
+  -- Luz de luna plateada en el borde superior-izquierdo (da volumen)
+  love.graphics.setColor(0.18, 0.32, 0.30, 0.62)
+  love.graphics.circle("fill", x - 9 * scale, y - 66 * scale, 6 * scale)
+  love.graphics.circle("fill", x - 14 * scale, y - 54 * scale, 4 * scale)
 end
 
 local function drawStone(stone)
@@ -3861,7 +3892,7 @@ local function drawGround()
   -- Bosque nocturno profundo (verde abeto / medianoche) con degradado vertical
   for y = 0, wh, 40 do
     local f = y / wh
-    love.graphics.setColor(0.050 - f * 0.014, 0.086 - f * 0.024, 0.074 - f * 0.020)
+    love.graphics.setColor(0.062 - f * 0.016, 0.106 - f * 0.028, 0.086 - f * 0.022)
     love.graphics.rectangle("fill", 0, y, ww, 40)
   end
 
@@ -3937,6 +3968,17 @@ local function drawGround()
       love.graphics.setColor(0.95, 0.90, 0.55)
       love.graphics.circle("fill", d.x, d.y, 1.3)
     end
+  end
+
+  -- Niebla baja que se arrastra por el suelo del bosque (atmósfera)
+  for _, fb in ipairs(game.fogBanks or {}) do
+    local fx = (fb.x + t * fb.drift) % (ww + 420) - 210
+    local fy = fb.y + math.sin(t * 0.25 + fb.seed) * 12
+    local pulse = 0.78 + 0.22 * math.sin(t * 0.4 + fb.seed)
+    love.graphics.setColor(0.44, 0.53, 0.56, fb.a * pulse)
+    love.graphics.ellipse("fill", fx, fy, fb.rx, fb.ry)
+    love.graphics.setColor(0.52, 0.60, 0.62, fb.a * 0.55 * pulse)
+    love.graphics.ellipse("fill", fx, fy, fb.rx * 0.58, fb.ry * 0.58)
   end
 
   -- Muro de bosque: borde oscuro envolvente del área de combate
@@ -4065,6 +4107,17 @@ local function drawWorld()
   for _, enemy in ipairs(game.enemies) do table.insert(drawOrder, { entity = enemy, draw = drawEnemy }) end
   table.sort(drawOrder, function(a, b) return a.entity.y < b.entity.y end)
   for _, item in ipairs(drawOrder) do item.draw(item.entity) end
+
+  -- Jirones de niebla altos que pasan por delante (vela sutilmente a las criaturas)
+  do
+    local tt = game.elapsed or 0
+    for _, fb in ipairs(game.fogBanks or {}) do
+      local fx = (fb.x * 1.27 - tt * fb.drift * 0.7) % (game.worldWidth + 420) - 210
+      local fy = fb.y * 0.82 + math.cos(tt * 0.3 + fb.seed) * 10
+      love.graphics.setColor(0.56, 0.63, 0.66, fb.a * 0.5)
+      love.graphics.ellipse("fill", fx, fy, fb.rx * 0.9, fb.ry * 0.68)
+    end
+  end
 
   -- Dibujar Cirio Santo Orbitante si tiene la habilidad de Las Ánimas
   if game.player.bossSkills and game.player.bossSkills["boss_animas"] then
