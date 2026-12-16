@@ -2086,36 +2086,87 @@ end
 
 local function drawTree(tree)
   local scale, x, y = tree.scale, tree.x, tree.y
+  local seed = tree.seed or (x * 0.13 + y * 0.07)
+  local t = game.elapsed or 0
+  local sway = math.sin(t * 0.6 + seed) * 1.3 * scale          -- balanceo suave de la copa
+  local cx = x + sway
+
   -- Sombra nocturna profunda sobre el suelo
-  love.graphics.setColor(0.012, 0.030, 0.026, 0.62)
-  love.graphics.ellipse("fill", x, y - 2 * scale, 28 * scale, 8 * scale)
+  love.graphics.setColor(0.010, 0.026, 0.022, 0.62)
+  love.graphics.ellipse("fill", x, y - 2 * scale, 29 * scale, 8.5 * scale)
 
   -- Halo frío de luna detrás de la copa: separa la silueta del fondo negro
-  love.graphics.setColor(0.10, 0.17, 0.18, 0.11)
-  love.graphics.circle("fill", x, y - 52 * scale, 36 * scale)
+  love.graphics.setColor(0.09, 0.16, 0.17, 0.10)
+  love.graphics.circle("fill", cx * 0.5 + x * 0.5, y - 54 * scale, 38 * scale)
 
-  -- Tronco de corteza nocturna
-  love.graphics.setColor(0.14, 0.10, 0.08)
-  love.graphics.rectangle("fill", x - 7 * scale, y - 28 * scale, 14 * scale, 28 * scale, 4 * scale, 4 * scale)
-  love.graphics.setColor(0.20, 0.15, 0.11)
-  love.graphics.rectangle("fill", x - 3 * scale, y - 26 * scale, 3 * scale, 22 * scale, 1 * scale, 1 * scale)
+  -- Raíces que se aferran al suelo
+  love.graphics.setColor(0.085, 0.064, 0.050)
+  love.graphics.setLineWidth(math.max(1.5, 2.3 * scale))
+  for i = -1, 1 do
+    love.graphics.line(x + i * 2 * scale, y - 8 * scale, x + i * 9 * scale, y + 2 * scale)
+  end
+  love.graphics.setLineWidth(1)
 
-  -- Follaje de pino: capas apiladas, de base ancha a copa angosta
+  -- Tronco cónico (más ancho en la base) con corteza y lados de luz/sombra
+  local tw = 8 * scale
+  local topY = y - 30 * scale
+  love.graphics.setColor(0.125, 0.092, 0.070)                 -- corteza media
+  love.graphics.polygon("fill", x - tw, y + 1, x - tw * 0.5, topY, x + tw * 0.5, topY, x + tw, y + 1)
+  love.graphics.setColor(0.195, 0.145, 0.105)                 -- lado iluminado (izq)
+  love.graphics.polygon("fill", x - tw, y + 1, x - tw * 0.5, topY, x - tw * 0.12, topY, x - tw * 0.42, y + 1)
+  love.graphics.setColor(0.065, 0.047, 0.036)                 -- lado en sombra (der)
+  love.graphics.polygon("fill", x + tw, y + 1, x + tw * 0.5, topY, x + tw * 0.18, topY, x + tw * 0.5, y + 1)
+  love.graphics.setColor(0.048, 0.034, 0.027)                 -- grieta vertical
+  love.graphics.setLineWidth(math.max(1, 1.1 * scale))
+  love.graphics.line(x - 0.5 * scale, y - 4 * scale, x + 0.5 * scale, y - 26 * scale)
+  love.graphics.setLineWidth(1)
+  love.graphics.circle("fill", x + 2.5 * scale, y - 17 * scale, 1.5 * scale)  -- nudo
+
+  -- Follaje: masa densa con borde irregular (grumos de pino), en capas de tono
   local function clump(ox, oy, r, c)
     love.graphics.setColor(c[1], c[2], c[3])
-    love.graphics.circle("fill", x + ox * scale, y + oy * scale, r * scale)
+    love.graphics.circle("fill", cx + ox * scale, y + oy * scale, r * scale)
   end
-  local base = { 0.042, 0.092, 0.074 }
-  local mid  = { 0.066, 0.132, 0.104 }
-  local top  = { 0.090, 0.165, 0.128 }
-  clump(0, -34, 26, base); clump(-16, -40, 17, base); clump(16, -40, 17, base)
-  clump(-4, -50, 20, mid); clump(12, -48, 13, mid)
-  clump(0, -62, 14, top)
+  local shad = { 0.020, 0.052, 0.041 }      -- sombra profunda (más oscura = más contraste)
+  local base = { 0.044, 0.098, 0.077 }
+  local mid  = { 0.078, 0.152, 0.118 }
+  local lit  = { 0.140, 0.240, 0.188 }      -- luz de luna (más brillante = resalta)
+  -- sombra inferior (densifica la base)
+  clump(0, -30, 25, shad); clump(-15, -34, 15, shad); clump(15, -34, 15, shad)
+  -- masa base
+  clump(0, -37, 24, base); clump(-16, -41, 15, base); clump(16, -41, 15, base)
+  -- borde irregular: tufos de aguja alrededor
+  for i = 0, 11 do
+    local a = i / 12 * math.pi * 2
+    local rr = 22 + math.sin(seed + i * 1.7) * 5
+    clump(math.cos(a) * rr * 0.92, -43 + math.sin(a) * rr * 0.55, 5.5 + (i % 3), base)
+  end
+  -- capa media
+  clump(-4, -50, 18, mid); clump(12, -48, 12, mid); clump(2, -45, 16, mid)
+  -- copa iluminada + borde de luz de luna (rim-light) en el arco superior-izq
+  clump(-2, -60, 13, mid); clump(-7, -62, 9, lit); clump(-12, -56, 7, lit)
+  clump(-16, -48, 6, lit); clump(2, -64, 7, lit); clump(-9, -52, 5, lit)
+  -- huecos oscuros interiores (dan profundidad)
+  love.graphics.setColor(shad[1], shad[2], shad[3], 0.7)
+  love.graphics.circle("fill", cx + 7 * scale, y - 44 * scale, 4 * scale)
+  love.graphics.circle("fill", cx - 10 * scale, y - 38 * scale, 3 * scale)
 
-  -- Luz de luna plateada en el borde superior-izquierdo (da volumen)
-  love.graphics.setColor(0.18, 0.32, 0.30, 0.62)
-  love.graphics.circle("fill", x - 9 * scale, y - 66 * scale, 6 * scale)
-  love.graphics.circle("fill", x - 14 * scale, y - 54 * scale, 4 * scale)
+  -- Ramitas secas que asoman por encima de la copa (toque tenebroso)
+  love.graphics.setColor(0.055, 0.045, 0.040, 0.9)
+  love.graphics.setLineWidth(math.max(1, 1.1 * scale))
+  love.graphics.line(cx - 4 * scale, y - 60 * scale, cx - 11 * scale, y - 72 * scale, cx - 15 * scale, y - 70 * scale)
+  love.graphics.line(cx - 11 * scale, y - 72 * scale, cx - 9 * scale, y - 78 * scale)
+  love.graphics.line(cx + 5 * scale, y - 61 * scale, cx + 12 * scale, y - 73 * scale, cx + 16 * scale, y - 71 * scale)
+  love.graphics.setLineWidth(1)
+
+  -- Destellos de luna en el borde superior-izquierdo (volumen y brillo)
+  love.graphics.setColor(0.32, 0.50, 0.44, 0.78)
+  love.graphics.circle("fill", cx - 10 * scale, y - 64 * scale, 3.2 * scale)
+  love.graphics.circle("fill", cx - 15 * scale, y - 54 * scale, 2.4 * scale)
+  love.graphics.circle("fill", cx - 4 * scale, y - 66 * scale, 2.2 * scale)
+  love.graphics.setColor(0.46, 0.62, 0.54, 0.55)
+  love.graphics.circle("fill", cx - 8 * scale, y - 67 * scale, 1.5 * scale)
+  love.graphics.circle("fill", cx - 13 * scale, y - 58 * scale, 1.3 * scale)
 end
 
 local function drawStone(stone)
