@@ -960,6 +960,7 @@ local function fireMonsterShot(enemy)
   local dx, dy = game.player.x - enemy.x, game.player.y - enemy.y
   local m = length(dx, dy)
   if m == 0 then return end
+  enemy.atkAnim = 0.5                       -- dispara su animación de ataque
   local ang = math.atan2(dy, dx)
   local pal = enemy.palette or {}
   local g = pal.glow or pal.eyeGlow or { 0.9, 0.4, 0.3 }
@@ -1205,6 +1206,7 @@ end
 -- IA independiente por tipo de monstruo: cada uno se mueve y ataca a su manera.
 local function updateMonster(enemy, dt)
   local player = game.player
+  enemy.atkAnim = math.max(0, (enemy.atkAnim or 0) - dt)   -- cuenta atrás de la animación de ataque
   local dx, dy = player.x - enemy.x, player.y - enemy.y
   local dist = length(dx, dy)
   local nx, ny = 0, 0
@@ -1257,7 +1259,7 @@ local function updateMonster(enemy, dt)
       enemy.stateTimer = enemy.stateTimer - dt
       if enemy.stateTimer <= 0 or dist < 24 then
         enemy.lstate = "erupt"; enemy.burrowed = false
-        enemy.stateTimer = 0.45; enemy.eruptPop = 0
+        enemy.stateTimer = 0.45; enemy.eruptPop = 0; enemy.atkAnim = 0.5
         dust(8, 32, 0.5)
       end
     elseif enemy.lstate == "erupt" then
@@ -1277,7 +1279,7 @@ local function updateMonster(enemy, dt)
       step(1.0)
       enemy.lungeCD = (enemy.lungeCD or (2 + love.math.random() * 1.5)) - dt
       if enemy.lungeCD <= 0 and dist > 36 and dist < 240 then
-        enemy.sstate = "crouch"; enemy.stateTimer = 0.32
+        enemy.sstate = "crouch"; enemy.stateTimer = 0.32; enemy.atkAnim = 0.72
       end
       contact()
     elseif enemy.sstate == "crouch" then
@@ -1309,7 +1311,7 @@ local function updateMonster(enemy, dt)
       step(1.0)
       if dist < 62 then
         enemy.lungeCD = (enemy.lungeCD or 0) - dt
-        if enemy.lungeCD <= 0 then enemy.mstate = "bite"; enemy.stateTimer = 0.5; enemy.biteNx, enemy.biteNy = nx, ny end
+        if enemy.lungeCD <= 0 then enemy.mstate = "bite"; enemy.stateTimer = 0.5; enemy.atkAnim = 0.5; enemy.biteNx, enemy.biteNy = nx, ny end
       end
       contact()
     else -- bite
@@ -1328,7 +1330,7 @@ local function updateMonster(enemy, dt)
       step(1.0)
       if dist < 95 then
         enemy.slamCD = (enemy.slamCD or 0) - dt
-        if enemy.slamCD <= 0 then enemy.gstate = "windup"; enemy.stateTimer = 0.65 end
+        if enemy.slamCD <= 0 then enemy.gstate = "windup"; enemy.stateTimer = 0.65; enemy.atkAnim = 1.0 end
       end
       contact()
     elseif enemy.gstate == "windup" then
@@ -3596,6 +3598,72 @@ local function drawBurrowMark(enemy)
   love.graphics.circle("fill", x, y - 2, 1.6)
 end
 
+-- Efectos en el motor para los monstruos sprite: brillo emisivo de ojos + partícula propia.
+-- Se dibuja dentro del contexto ya trasladado/escalado del enemigo (origen = su punto de suelo).
+local CREEPY_FX = {
+  larva  = { ex = 5, frac = 0.20, single = false, part = "drip"  },
+  spider = { ex = 2, frac = 0.22, single = false, part = "none"  },
+  eye    = { ex = 0, frac = 0.40, single = true,  part = "tear"  },
+  wraith = { ex = 3, frac = 0.24, single = false, part = "mist"  },
+  maw    = { ex = 6, frac = 0.27, single = false, part = "drool" },
+  golem  = { ex = 3, frac = 0.52, single = false, part = "ember" },
+}
+local function drawCreepyFx(enemy, iw, ih, espr, t, attacking)
+  local fx = CREEPY_FX[enemy.shape]; if not fx then return end
+  local pal = enemy.palette or {}
+  local gl = pal.glow or pal.eyeGlow or pal.eye or { 1, 1, 1 }
+  local seed = (enemy.x or 0) * 0.13 + (enemy.y or 0) * 0.07
+  local eyeY = (ih * fx.frac - (ih - 1)) * espr
+  local eyeX = fx.ex * espr
+  -- Brillo emisivo (aditivo) en los ojos; pulsa, y más intenso al atacar
+  love.graphics.setBlendMode("add")
+  local pulse = 0.5 + 0.5 * math.sin(t * 4 + seed)
+  local base = attacking and 1.0 or (0.40 + 0.35 * pulse)
+  local R = (attacking and 7 or 5) * espr
+  local sides = fx.single and { 0 } or { -1, 1 }
+  for _, s in ipairs(sides) do
+    love.graphics.setColor(gl[1], gl[2], gl[3], 0.55 * base)
+    love.graphics.circle("fill", s * eyeX, eyeY, R)
+    love.graphics.setColor(gl[1], gl[2], gl[3], 0.22 * base)
+    love.graphics.circle("fill", s * eyeX, eyeY, R * 1.9)
+  end
+  love.graphics.setBlendMode("alpha")
+  -- Partícula de ambiente propia de cada estirpe
+  local p = fx.part
+  if p == "ember" then                      -- golem: brasas que ascienden
+    love.graphics.setBlendMode("add")
+    for i = 1, 3 do
+      local ph = (t * 0.5 + i * 0.37 + seed) % 1
+      local px = (math.sin(seed * 5 + i * 2.1) * 6) * espr
+      local py = eyeY + (0.4 - ph) * 30 * espr
+      love.graphics.setColor(gl[1], gl[2], gl[3], (1 - ph) * 0.75)
+      love.graphics.circle("fill", px, py, 1.6 * espr)
+    end
+    love.graphics.setBlendMode("alpha")
+  elseif p == "mist" then                   -- espectro: bruma que se eleva y disipa
+    love.graphics.setBlendMode("add")
+    for i = 1, 3 do
+      local ph = (t * 0.35 + i * 0.33 + seed) % 1
+      local px = (math.sin(seed * 3 + i * 1.7) * 7) * espr
+      love.graphics.setColor(gl[1], gl[2], gl[3], (1 - ph) * 0.18)
+      love.graphics.circle("fill", px, eyeY + (0.2 - ph) * 24 * espr, (2 + ph * 3) * espr)
+    end
+    love.graphics.setBlendMode("alpha")
+  elseif p == "drip" or p == "drool" then   -- larva/fauces: gota que cae
+    local col = (p == "drool") and { 0.9, 0.95, 0.95 } or { gl[1], gl[2], gl[3] }
+    local ph = (t * 0.7 + seed) % 1
+    local dy = eyeY + ih * 0.35 * espr + ph * 16 * espr
+    love.graphics.setColor(col[1], col[2], col[3], (1 - ph) * 0.8)
+    love.graphics.circle("fill", (fx.single and 0 or 1) * espr, dy, (1.4 - ph * 0.6) * espr)
+  elseif p == "tear" then                   -- ojo: lágrima ocasional
+    local ph = (t * 0.4 + seed) % 1
+    if ph < 0.5 then
+      love.graphics.setColor(gl[1], gl[2], gl[3], (0.5 - ph) * 1.2)
+      love.graphics.circle("fill", 2 * espr, eyeY + (ph * 2) * 18 * espr, 1.4 * espr)
+    end
+  end
+end
+
 local function drawEnemy(enemy)
   if enemy.stunTimer and enemy.stunTimer > 0 then
     -- Aura dorada suave de aturdimiento (sin íconos ni texto)
@@ -3635,6 +3703,33 @@ local function drawEnemy(enemy)
 
   -- Monstruos tenebrosos con forma propia (larva, araña, espectro, ojo, fauces, osario)
   if enemy.shape and enemy.shape ~= "beast" then
+    local cset = game.creepySprites and game.creepySprites[enemy.shape]
+    if cset then
+      -- Set de ataque si el monstruo está en su telegrafía; si no, caminar (12 cuadros)
+      local attacking = (enemy.atkAnim or 0) > 0
+      local aset = attacking and game.creepyAtk and game.creepyAtk[enemy.shape] or nil
+      local useset = aset or cset
+      local spd = attacking and 9 or 2.4
+      local fi = (math.floor((enemy.walkTimer or 0) * spd) % #useset) + 1
+      local img = useset[fi]
+      local iw, ih = img:getWidth(), img:getHeight()
+      local espr = 1.12
+      local flip = ((enemy.facingX or 0) < -0.15) and -1 or 1
+      -- Respiración (animación secundaria): se infla/desinfla sutil
+      local bt = (game.elapsed or 0) * 2.6 + (enemy.x or 0) * 0.07
+      local by = 1 + 0.045 * math.sin(bt)
+      local bx = 1 - 0.03 * math.sin(bt)
+      love.graphics.setColor(1, 1, 1, 1)
+      love.graphics.draw(img, 0, 0, 0, flip * espr * bx, espr * by, iw / 2, ih - 1)
+      if enemy.hitFlash and enemy.hitFlash > 0 then
+        love.graphics.setColor(1, 1, 1, math.min(0.6, enemy.hitFlash))
+        love.graphics.circle("fill", 0, -ih * 0.4 * espr, 14)
+      end
+      drawCreepyFx(enemy, iw, ih, espr, (game.elapsed or 0), attacking)
+      love.graphics.pop()
+      drawMiniHpBar(enemy)
+      return
+    end
     drawCreepyMonster(enemy, t)
     love.graphics.pop()
     drawMiniHpBar(enemy)
@@ -6081,6 +6176,27 @@ function love.load()
       sets[v] = frames
     end
     if okAll then game.enemySprites = sets end
+  end
+
+  -- Sprites pixel-art animados de los monstruos tenebrosos (12 caminar + 6 ataque)
+  game.creepySprites = {}
+  game.creepyAtk = {}
+  do
+    local function loadSet(shape, suf, count)
+      local frames, okAll = {}, true
+      for f = 1, count do
+        local ok, im = pcall(love.graphics.newImage,
+          "assets/enemies/creepy/" .. shape .. suf .. "_" .. f .. ".png")
+        if ok and im then im:setFilter("nearest", "nearest"); frames[f] = im else okAll = false; break end
+      end
+      return okAll and frames or nil
+    end
+    for _, shape in ipairs({ "larva", "spider", "wraith", "eye", "maw", "golem" }) do
+      local walk = loadSet(shape, "", 12)
+      if walk then game.creepySprites[shape] = walk end
+      local atk = loadSet(shape, "_atk", 6)
+      if atk then game.creepyAtk[shape] = atk end
+    end
   end
 
   game.bossAssets = {}
