@@ -954,6 +954,46 @@ local function addBossShot(x, y, ang, speed, shotType, extra)
   table.insert(game.fearShots, s)
 end
 
+-- Disparo PROPIO de cada monstruo a distancia (nada de "bola morada" genérica).
+-- Cada tipo tiene su proyectil, teñido con su paleta, y conducta distinta.
+local function fireMonsterShot(enemy)
+  local dx, dy = game.player.x - enemy.x, game.player.y - enemy.y
+  local m = length(dx, dy)
+  if m == 0 then return end
+  local ang = math.atan2(dy, dx)
+  local pal = enemy.palette or {}
+  local g = pal.glow or pal.eyeGlow or { 0.9, 0.4, 0.3 }
+  local col = { g[1], g[2], g[3] }
+  if enemy.shape == "beast" then
+    -- BESTIA: doble escupitajo tóxico veloz
+    for s = -1, 1, 2 do
+      local a = ang + s * 0.11
+      table.insert(game.fearShots, {
+        x = enemy.x, y = enemy.y - 10,
+        vx = math.cos(a) * 235, vy = math.sin(a) * 235,
+        radius = 9, shotType = "beast_spit", color = col, animTime = 0,
+      })
+    end
+  elseif enemy.shape == "wraith" then
+    -- ESPECTRO: orbe anímico lento que PERSIGUE
+    table.insert(game.fearShots, {
+      x = enemy.x, y = enemy.y - 16,
+      vx = math.cos(ang) * 125, vy = math.sin(ang) * 125,
+      radius = 11, shotType = "wraith_bolt", color = col, animTime = 0,
+      ang = ang, speed = 125, homing = 0.85,
+    })
+  elseif enemy.shape == "eye" then
+    -- OJO: rayo de mirada recto y muy veloz
+    table.insert(game.fearShots, {
+      x = enemy.x, y = enemy.y - 14,
+      vx = math.cos(ang) * 310, vy = math.sin(ang) * 310,
+      radius = 8, shotType = "eye_beam", color = col, animTime = 0,
+    })
+  else
+    fireFearShot(enemy)
+  end
+end
+
 local function updateKeyboardInput()
   local moveX, moveY = 0, 0
   if love.keyboard.isDown("a", "left") then moveX = moveX - 1 end
@@ -1160,6 +1200,172 @@ local function tryActivateAbility(vx, vy)
     end
   end
   return false
+end
+
+-- IA independiente por tipo de monstruo: cada uno se mueve y ataca a su manera.
+local function updateMonster(enemy, dt)
+  local player = game.player
+  local dx, dy = player.x - enemy.x, player.y - enemy.y
+  local dist = length(dx, dy)
+  local nx, ny = 0, 0
+  if dist > 0 then nx, ny = dx / dist, dy / dist end
+
+  local function face() if dist > 0 then enemy.facingX, enemy.facingY = nx, ny end end
+  local function step(mul)
+    local sp = (enemy.speed or 55) * (mul or 1)
+    enemy.x = clamp(enemy.x + nx * sp * dt, 10, game.worldWidth - 10)
+    enemy.y = clamp(enemy.y + ny * sp * dt, 20, game.worldHeight - 20)
+    enemy.walkTimer = (enemy.walkTimer or 0) + dt * 11
+    face()
+  end
+  local function contact(dmg, cd)
+    enemy.touchCD = math.max(0, (enemy.touchCD or 0) - dt)
+    if enemy.touchCD <= 0 then
+      local pl, pt, pw, ph = playerBoundsAt(player.x, player.y)
+      if overlapsCircleRect(enemy.x, enemy.y - (enemy.height or 24) * 0.4, (enemy.width or 20) * 0.55, pl, pt, pw, ph) then
+        damagePlayerFear(dmg or enemy.touchDmg or 8)
+        enemy.touchCD = cd or 1.0
+        enemy.hitFlash = math.max(enemy.hitFlash or 0, 0.1)
+        return true
+      end
+    end
+    return false
+  end
+  local function dust(r, mr, life)
+    table.insert(game.bossEffects, {
+      kind = "dust_burst", x = enemy.x, y = enemy.y,
+      color = (enemy.palette and (enemy.palette.light or enemy.palette.body)) or { 0.5, 0.4, 0.3 },
+      radius = r, maxRadius = mr, life = life,
+    })
+  end
+
+  local shape = enemy.shape
+
+  if shape == "larva" then
+    -- SANGUIJUELA: se arrastra, EXCAVA bajo tierra (marca en el piso) y EMERGE a morder
+    enemy.lstate = enemy.lstate or "crawl"
+    if enemy.lstate == "crawl" then
+      step(1.0)
+      enemy.burrowCD = (enemy.burrowCD or (2.5 + love.math.random() * 2)) - dt
+      if enemy.burrowCD <= 0 and dist > 50 and dist < 340 then
+        enemy.lstate = "burrow"; enemy.burrowed = true; enemy.stateTimer = 1.3
+        dust(6, 24, 0.4)
+      end
+      contact()
+    elseif enemy.lstate == "burrow" then
+      step(1.7)                                   -- túnel veloz hacia el jugador
+      enemy.stateTimer = enemy.stateTimer - dt
+      if enemy.stateTimer <= 0 or dist < 24 then
+        enemy.lstate = "erupt"; enemy.burrowed = false
+        enemy.stateTimer = 0.45; enemy.eruptPop = 0
+        dust(8, 32, 0.5)
+      end
+    elseif enemy.lstate == "erupt" then
+      enemy.stateTimer = enemy.stateTimer - dt
+      enemy.eruptPop = math.min(1, (enemy.eruptPop or 0) + dt * 5)
+      enemy.walkTimer = (enemy.walkTimer or 0) + dt * 14
+      contact(enemy.touchDmg, 0.6)
+      if enemy.stateTimer <= 0 then
+        enemy.lstate = "crawl"; enemy.burrowCD = 3 + love.math.random() * 2.5
+      end
+    end
+
+  elseif shape == "spider" then
+    -- ARAÑA: acecha y se ABALANZA de un salto rápido
+    enemy.sstate = enemy.sstate or "stalk"
+    if enemy.sstate == "stalk" then
+      step(1.0)
+      enemy.lungeCD = (enemy.lungeCD or (2 + love.math.random() * 1.5)) - dt
+      if enemy.lungeCD <= 0 and dist > 36 and dist < 240 then
+        enemy.sstate = "crouch"; enemy.stateTimer = 0.32
+      end
+      contact()
+    elseif enemy.sstate == "crouch" then
+      enemy.stateTimer = enemy.stateTimer - dt
+      face(); enemy.crouchNx, enemy.crouchNy = nx, ny
+      if enemy.stateTimer <= 0 then
+        enemy.sstate = "pounce"; enemy.stateTimer = 0.38
+        enemy.pounceVx = (enemy.crouchNx or nx) * 430
+        enemy.pounceVy = (enemy.crouchNy or ny) * 430
+      end
+    elseif enemy.sstate == "pounce" then
+      enemy.stateTimer = enemy.stateTimer - dt
+      enemy.x = clamp(enemy.x + enemy.pounceVx * dt, 10, game.worldWidth - 10)
+      enemy.y = clamp(enemy.y + enemy.pounceVy * dt, 20, game.worldHeight - 20)
+      enemy.walkTimer = (enemy.walkTimer or 0) + dt * 20
+      if contact(enemy.touchDmg, 0.8) or enemy.stateTimer <= 0 then
+        enemy.sstate = "recover"; enemy.stateTimer = 0.5
+      end
+    else -- recover
+      enemy.stateTimer = enemy.stateTimer - dt
+      step(0.35)
+      if enemy.stateTimer <= 0 then enemy.sstate = "stalk"; enemy.lungeCD = 1.8 + love.math.random() * 1.5 end
+    end
+
+  elseif shape == "maw" then
+    -- FAUCES: avanza lento e implacable y da una MORDIDA-embestida al acercarse
+    enemy.mstate = enemy.mstate or "chase"
+    if enemy.mstate == "chase" then
+      step(1.0)
+      if dist < 62 then
+        enemy.lungeCD = (enemy.lungeCD or 0) - dt
+        if enemy.lungeCD <= 0 then enemy.mstate = "bite"; enemy.stateTimer = 0.5; enemy.biteNx, enemy.biteNy = nx, ny end
+      end
+      contact()
+    else -- bite
+      enemy.stateTimer = enemy.stateTimer - dt
+      enemy.x = clamp(enemy.x + (enemy.biteNx or nx) * 160 * dt, 10, game.worldWidth - 10)
+      enemy.y = clamp(enemy.y + (enemy.biteNy or ny) * 160 * dt, 20, game.worldHeight - 20)
+      enemy.walkTimer = (enemy.walkTimer or 0) + dt * 18
+      contact(enemy.touchDmg, 0.7)
+      if enemy.stateTimer <= 0 then enemy.mstate = "chase"; enemy.lungeCD = 1.6 end
+    end
+
+  elseif shape == "golem" then
+    -- OSARIO: camina pesado y AZOTA el suelo con onda expansiva
+    enemy.gstate = enemy.gstate or "chase"
+    if enemy.gstate == "chase" then
+      step(1.0)
+      if dist < 95 then
+        enemy.slamCD = (enemy.slamCD or 0) - dt
+        if enemy.slamCD <= 0 then enemy.gstate = "windup"; enemy.stateTimer = 0.65 end
+      end
+      contact()
+    elseif enemy.gstate == "windup" then
+      enemy.stateTimer = enemy.stateTimer - dt
+      enemy.walkTimer = (enemy.walkTimer or 0) + dt * 3
+      if enemy.stateTimer <= 0 then
+        enemy.gstate = "slam"; enemy.stateTimer = 0.3
+        game.screenShake = math.max(game.screenShake or 0, 0.32)
+        table.insert(game.bossEffects, {
+          kind = "golem_slam", x = enemy.x, y = enemy.y,
+          color = (enemy.palette and enemy.palette.glow) or { 0.5, 1, 0.5 },
+          radius = 12, maxRadius = 95, life = 0.5,
+        })
+        if dist < 80 then damagePlayerFear(enemy.touchDmg); enemy.touchCD = 1.2 end
+      end
+    else -- slam recovery
+      enemy.stateTimer = enemy.stateTimer - dt
+      if enemy.stateTimer <= 0 then enemy.gstate = "chase"; enemy.slamCD = 2.4 end
+    end
+
+  elseif enemy.ranged then
+    -- BESTIA / ESPECTRO / OJO: mantienen distancia (kiting) y disparan su proyectil propio
+    local prefer = (shape == "wraith" and 200) or (shape == "eye" and 230) or 160
+    if dist > prefer then step(1.0)
+    elseif dist < prefer * 0.68 then step(-0.55)
+    else face() end
+    enemy.shootTimer = (enemy.shootTimer or 2.5) - dt
+    if enemy.shootTimer <= 0 then
+      fireMonsterShot(enemy)
+      enemy.shootTimer = enemy.shootInterval or 2.5
+    end
+    contact()
+
+  else
+    step(1.0)
+    contact()
+  end
 end
 
 local function updateVenezuelanBoss(enemy, dt)
@@ -1472,34 +1678,7 @@ local function updateGame(dt)
     elseif enemy.isBoss then
       updateVenezuelanBoss(enemy, dt)
     else
-      local dx, dy = game.player.x - enemy.x, game.player.y - enemy.y
-      local magnitude = length(dx, dy)
-      if magnitude > 0 then
-        local eSpeed = enemy.speed or 55
-        enemy.x = enemy.x + dx / magnitude * eSpeed * dt
-        enemy.y = enemy.y + dy / magnitude * eSpeed * dt
-        enemy.facingX = dx / magnitude
-        enemy.facingY = dy / magnitude
-        enemy.walkTimer = (enemy.walkTimer or 0) + dt * 11
-      end
-      -- Disparo de miedo (solo los tipos de rango)
-      if enemy.ranged then
-        enemy.shootTimer = (enemy.shootTimer or 2.5) - dt
-        if enemy.shootTimer <= 0 then
-          fireFearShot(enemy)
-          enemy.shootTimer = enemy.shootInterval or 2.5
-        end
-      end
-      -- Daño por contacto cuerpo a cuerpo (todo monstruo que te alcanza)
-      enemy.touchCD = math.max(0, (enemy.touchCD or 0) - dt)
-      if enemy.touchCD <= 0 then
-        local pl, pt, pw, ph = playerBoundsAt(game.player.x, game.player.y)
-        if overlapsCircleRect(enemy.x, enemy.y - (enemy.height or 24) * 0.4, (enemy.width or 20) * 0.55, pl, pt, pw, ph) then
-          damagePlayerFear(enemy.touchDmg or 8)
-          enemy.touchCD = 1.0
-          enemy.hitFlash = math.max(enemy.hitFlash or 0, 0.1)
-        end
-      end
+      updateMonster(enemy, dt)
     end
   end
 
@@ -1579,6 +1758,8 @@ local function updateGame(dt)
     eff.life = eff.life - dt
     if eff.kind == "llorona_scream" or eff.kind == "silbon_whistle" then
       eff.radius = eff.radius + ((eff.maxRadius or 180) - eff.radius) * 4 * dt
+    elseif eff.kind == "golem_slam" or eff.kind == "dust_burst" then
+      eff.radius = eff.radius + ((eff.maxRadius or 90) - eff.radius) * 6 * dt
     end
     if eff.life <= 0 then
       table.remove(game.bossEffects, ei)
@@ -1769,7 +1950,7 @@ local function updateGame(dt)
     local hitEnemyIndex
     for enemyIndex, enemy in ipairs(game.enemies) do
       local left, top = enemy.x - enemy.width / 2, enemy.y - enemy.height
-      if not stone.hitEnemies[enemy] and overlapsCircleRect(stone.x, stone.y, stone.radius, left, top, enemy.width, enemy.height) then
+      if not enemy.burrowed and not stone.hitEnemies[enemy] and overlapsCircleRect(stone.x, stone.y, stone.radius, left, top, enemy.width, enemy.height) then
         stone.hitEnemies[enemy] = true
         local dmg = stone.isBeastClaw and 2 or 1
         enemy.hp = (enemy.hp or 1) - dmg
@@ -2049,6 +2230,42 @@ local function drawFearShot(shot)
     love.graphics.polygon("fill", 0, -11, 3, -3, 11, 0, 3, 3, 0, 11, -3, 3, -11, 0, -3, -3)
     love.graphics.setColor(1, 1, 1, 0.9)
     love.graphics.circle("fill", 0, 0, 2.5)
+    love.graphics.pop()
+    return
+
+  elseif sType == "beast_spit" then
+    -- BESTIA: escupitajo tóxico con estela de gotas, teñido con su color
+    local c = shot.color or { 1.0, 0.5, 0.2 }
+    love.graphics.setColor(c[1], c[2], c[3], 0.28); love.graphics.circle("fill", x - normX * 7, y - normY * 7, r * 0.55)
+    love.graphics.setColor(c[1], c[2], c[3], 0.30); love.graphics.circle("fill", x, y, r * 1.6)
+    love.graphics.setColor(c[1], c[2], c[3], 0.96); love.graphics.circle("fill", x, y, r)
+    love.graphics.setColor(0.08, 0.04, 0.02, 0.8); love.graphics.circle("fill", x + normX * 1.5, y + normY * 1.5, r * 0.45)
+    love.graphics.setColor(1, 1, 1, 0.85); love.graphics.circle("fill", x - normX * 2.5, y - normY * 2.5, r * 0.35)
+    return
+
+  elseif sType == "wraith_bolt" then
+    -- ESPECTRO: orbe anímico perseguidor con cola fantasmal y cuencas huecas
+    local c = shot.color or { 0.4, 0.9, 1.0 }
+    for i = 1, 3 do
+      local o = i * r * 0.65
+      love.graphics.setColor(c[1], c[2], c[3], 0.30 - i * 0.08)
+      love.graphics.circle("fill", x - normX * o, y - normY * o, r * (0.95 - i * 0.22))
+    end
+    love.graphics.setColor(c[1], c[2], c[3], 0.35); love.graphics.circle("fill", x, y, r * 1.5)
+    love.graphics.setColor(c[1], c[2], c[3], 0.92); love.graphics.circle("fill", x, y, r * 0.9)
+    local ex = normX * r * 0.25
+    love.graphics.setColor(0.02, 0.04, 0.06, 0.85)
+    love.graphics.circle("fill", x - normY * 2.6 + ex, y + normX * 2.6, r * 0.3)
+    love.graphics.circle("fill", x + normY * 2.6 + ex, y - normX * 2.6, r * 0.3)
+    return
+
+  elseif sType == "eye_beam" then
+    -- OJO: dardo de mirada alargado y veloz en su color
+    local c = shot.color or { 0.85, 0.35, 1.0 }
+    love.graphics.push(); love.graphics.translate(x, y); love.graphics.rotate(math.atan2(dirY, dirX))
+    love.graphics.setColor(c[1], c[2], c[3], 0.30); love.graphics.ellipse("fill", -r * 0.6, 0, r * 2.6, r * 0.95)
+    love.graphics.setColor(c[1], c[2], c[3], 0.95); love.graphics.ellipse("fill", 0, 0, r * 1.7, r * 0.55)
+    love.graphics.setColor(1, 1, 1, 0.92); love.graphics.circle("fill", r * 0.7, 0, r * 0.42)
     love.graphics.pop()
     return
   end
@@ -3348,6 +3565,33 @@ local function drawCreepyMonster(enemy, t)
   end
 end
 
+-- Marca de tierra removida mientras un monstruo viaja bajo tierra (larva excavando)
+local function drawBurrowMark(enemy)
+  local x, y = enemy.x, enemy.y
+  local p = enemy.palette or ENEMY_VARIANTS[1]
+  local t = game.elapsed or 0
+  love.graphics.setColor(0.10, 0.08, 0.06, 0.5)
+  love.graphics.ellipse("fill", x, y, 16, 7)                       -- tierra suelta
+  love.graphics.setColor(0.17, 0.13, 0.09, 0.9)
+  love.graphics.ellipse("fill", x, y - 1.5, 12, 5.5)
+  love.graphics.setColor(0.25, 0.18, 0.12, 0.95)
+  love.graphics.ellipse("fill", x, y - 2.5 + math.sin(t * 10) * 0.6, 8, 3.8)   -- montículo que empuja
+  love.graphics.setColor(0.07, 0.05, 0.03, 0.8); love.graphics.setLineWidth(1.4)
+  for k = 0, 5 do                                                  -- grietas radiales
+    local a = k / 6 * math.pi * 2 + t * 0.6
+    love.graphics.line(x, y - 1, x + math.cos(a) * 13, y - 1 + math.sin(a) * 6)
+  end
+  love.graphics.setLineWidth(1)
+  for k = -1, 1 do                                                 -- terrones saltando
+    local bx = x + k * 5
+    local by = y - 3 - (math.sin(t * 9 + k) * 0.5 + 0.5) * 3
+    love.graphics.setColor(0.22, 0.16, 0.11, 0.85); love.graphics.circle("fill", bx, by, 1.4)
+  end
+  local gl = p.glow or p.eyeGlow or { 1, 0.4, 0.2 }
+  love.graphics.setColor(gl[1], gl[2], gl[3], 0.35 + 0.2 * math.sin(t * 8))    -- brillo acechante
+  love.graphics.circle("fill", x, y - 2, 1.6)
+end
+
 local function drawEnemy(enemy)
   if enemy.stunTimer and enemy.stunTimer > 0 then
     -- Aura dorada suave de aturdimiento (sin íconos ni texto)
@@ -3357,6 +3601,11 @@ local function drawEnemy(enemy)
 
   if enemy.isBoss then
     drawVenezuelanBoss(enemy)
+    return
+  end
+
+  if enemy.burrowed then
+    drawBurrowMark(enemy)
     return
   end
 
@@ -3678,6 +3927,28 @@ local function drawWorld()
       love.graphics.setLineWidth(1)
       love.graphics.setColor(c[1], c[2], c[3], 0.12 * math.min(1.0, eff.life))
       love.graphics.circle("fill", eff.x, eff.y, eff.radius)
+    elseif eff.kind == "golem_slam" then
+      -- Onda sísmica del Osario: anillo de polvo + grietas en el suelo
+      local a = math.min(1.0, eff.life / 0.5)
+      local c = eff.color or { 0.5, 1, 0.5 }
+      love.graphics.setColor(0.20, 0.15, 0.10, 0.5 * a)
+      love.graphics.ellipse("fill", eff.x, eff.y, eff.radius, eff.radius * 0.5)
+      love.graphics.setColor(c[1], c[2], c[3], 0.6 * a); love.graphics.setLineWidth(3)
+      love.graphics.ellipse("line", eff.x, eff.y, eff.radius, eff.radius * 0.5)
+      love.graphics.setLineWidth(1.6); love.graphics.setColor(0.08, 0.06, 0.04, 0.7 * a)
+      for k = 0, 6 do
+        local ang = k / 7 * math.pi * 2
+        love.graphics.line(eff.x, eff.y, eff.x + math.cos(ang) * eff.radius, eff.y + math.sin(ang) * eff.radius * 0.5)
+      end
+      love.graphics.setLineWidth(1)
+    elseif eff.kind == "dust_burst" then
+      -- Polvareda al excavar/emerger
+      local a = math.min(1.0, eff.life / 0.5)
+      local c = eff.color or { 0.5, 0.4, 0.3 }
+      love.graphics.setColor(0.22, 0.17, 0.12, 0.5 * a)
+      love.graphics.circle("fill", eff.x, eff.y - 2, eff.radius)
+      love.graphics.setColor(c[1], c[2], c[3], 0.25 * a)
+      love.graphics.circle("line", eff.x, eff.y - 2, eff.radius)
     end
   end
 
