@@ -978,9 +978,9 @@ local function fireMonsterShot(enemy)
     -- ESPECTRO: orbe anímico lento que PERSIGUE
     table.insert(game.fearShots, {
       x = enemy.x, y = enemy.y - 16,
-      vx = math.cos(ang) * 125, vy = math.sin(ang) * 125,
+      vx = math.cos(ang) * 150, vy = math.sin(ang) * 150,
       radius = 11, shotType = "wraith_bolt", color = col, animTime = 0,
-      ang = ang, speed = 125, homing = 0.85,
+      ang = ang, speed = 150, homing = 0.55, homeFor = 1.3,
     })
   elseif enemy.shape == "eye" then
     -- OJO: rayo de mirada recto y muy veloz
@@ -1890,8 +1890,8 @@ local function updateGame(dt)
       local perp = math.cos(shot.phase) * shot.waveAmp
       shot.vx = fx * (shot.speed or 160) - fy * perp
       shot.vy = fy * (shot.speed or 160) + fx * perp
-    elseif shot.homing then
-      -- Perseguidor: gira su velocidad hacia el jugador
+    elseif shot.homing and (shot.animTime or 0) < (shot.homeFor or 1.6) then
+      -- Perseguidor: gira su velocidad hacia el jugador SOLO al inicio; luego sigue recto y sale
       local hx, hy = game.player.x - shot.x, game.player.y - shot.y
       local hm = length(hx, hy)
       if hm > 0 then
@@ -1904,7 +1904,11 @@ local function updateGame(dt)
     shot.x = shot.x + shot.vx * dt
     shot.y = shot.y + shot.vy * dt
     shot.animTime = (shot.animTime or 0) + dt
-    if overlapsCircleRect(shot.x, shot.y, shot.radius, playerLeft, playerTop, playerWidth, playerHeight) then
+    local maxLife = shot.homing and 4.0 or 5.5
+    if shot.animTime > maxLife then
+      -- Caducidad: ningún proyectil se queda flotando para siempre
+      table.remove(game.fearShots, index)
+    elseif overlapsCircleRect(shot.x, shot.y, shot.radius, playerLeft, playerTop, playerWidth, playerHeight) then
       -- 4. Habilidad de Duendes: Evasion y Teletransporte de emergencia
       local pSkills = game.player.bossSkills or {}
       if pSkills["boss_duendes"] and love.math.random() < 0.40 then
@@ -3270,9 +3274,9 @@ local function drawVenezuelanBoss(enemy)
   love.graphics.pop() -- fin de translate(x, y)
 end
 
--- Barra de vida compacta sobre cualquier enemigo con más de 1 de vida
+-- Barra de vida compacta sobre TODO enemigo (oculta solo si va bajo tierra)
 local function drawMiniHpBar(enemy)
-  if not (enemy.maxHp and enemy.maxHp > 1) then return end
+  if not enemy.maxHp or enemy.burrowed then return end
   local pct = clamp((enemy.hp or 0) / enemy.maxHp, 0, 1)
   local w = math.min(40, 20 + enemy.maxHp * 1.2)
   local bx = enemy.x - w / 2
