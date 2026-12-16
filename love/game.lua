@@ -582,7 +582,7 @@ local function spawnBoss()
   local bossIndex = ((bossTier - 1) % #VENEZUELAN_BOSSES) + 1
   local loop = math.floor((bossTier - 1) / #VENEZUELAN_BOSSES)
   local data = VENEZUELAN_BOSSES[bossIndex]
-  local bHp = data.baseHp + loop * 30
+  local bHp = math.floor((data.baseHp + loop * 30) * 1.6)   -- jefes ultradifíciles (+60% vida)
 
   table.insert(game.enemies, {
     isBoss = true,
@@ -598,7 +598,7 @@ local function spawnBoss()
     width = 36,
     height = 46,
     scale = data.scale,
-    speed = data.speed,
+    speed = data.speed * 1.18,   -- ULTRA: jefes más rápidos
     hp = bHp,
     maxHp = bHp,
     shootTimer = 1.0,
@@ -635,6 +635,43 @@ local ENEMY_VARIANTS = {
   },
 }
 
+-- Factor global de dificultad ULTRA (toda la partida es ultradifícil)
+local ULTRA_SPEED = 1.28
+local ULTRA_SHOT = 0.80   -- disparan más seguido (intervalo * este factor)
+
+-- Bestiario tenebroso: cada tipo tiene forma, vida, velocidad y conducta propias.
+-- shoot = segundos entre disparos de miedo (0 = cuerpo a cuerpo, no dispara).
+-- touchDmg = miedo infligido al tocar al jugador.  weight = probabilidad relativa.
+local ENEMY_TYPES = {
+  { shape = "larva",  hp = 1, speedMul = 1.36, scale = 0.66, shoot = 0,   touchDmg = 6,  minWave = 1, weight = 5,
+    col = { aura = {0.46,0.12,0.16}, dark = {0.26,0.09,0.13}, body = {0.52,0.17,0.23}, light = {0.82,0.32,0.36}, eye = {1.0,0.58,0.20}, glow = {1.0,0.34,0.14} } },
+  { shape = "beast",  hp = 2, speedMul = 1.00, scale = 0.72, shoot = 2.2, touchDmg = 7,  minWave = 1, weight = 4 },
+  { shape = "spider", hp = 2, speedMul = 1.52, scale = 0.62, shoot = 0,   touchDmg = 8,  minWave = 1, weight = 4,
+    col = { aura = {0.14,0.05,0.20}, dark = {0.07,0.06,0.11}, body = {0.17,0.13,0.23}, light = {0.36,0.30,0.46}, eye = {0.98,0.15,0.20}, glow = {1.0,0.20,0.25} } },
+  { shape = "wraith", hp = 3, speedMul = 1.12, scale = 0.86, shoot = 2.6, touchDmg = 9,  minWave = 2, weight = 3,
+    col = { aura = {0.18,0.38,0.46}, dark = {0.10,0.16,0.20}, body = {0.18,0.28,0.34}, light = {0.42,0.62,0.68}, eye = {0.55,0.98,1.0}, glow = {0.30,0.80,1.0} } },
+  { shape = "eye",    hp = 3, speedMul = 0.72, scale = 0.74, shoot = 1.3, touchDmg = 5,  minWave = 3, weight = 3,
+    col = { aura = {0.34,0.10,0.40}, dark = {0.14,0.05,0.18}, body = {0.32,0.10,0.38}, light = {0.90,0.86,0.82}, eye = {1.0,0.90,0.30}, glow = {0.80,0.30,0.95} } },
+  { shape = "maw",    hp = 5, speedMul = 0.90, scale = 0.98, shoot = 0,   touchDmg = 14, minWave = 3, weight = 2,
+    col = { aura = {0.42,0.08,0.08}, dark = {0.16,0.04,0.05}, body = {0.36,0.08,0.09}, light = {0.62,0.16,0.16}, eye = {1.0,0.80,0.20}, glow = {1.0,0.35,0.15} } },
+  { shape = "golem",  hp = 9, speedMul = 0.56, scale = 1.20, shoot = 0,   touchDmg = 18, minWave = 4, weight = 1,
+    col = { aura = {0.20,0.26,0.20}, dark = {0.14,0.15,0.13}, body = {0.30,0.32,0.28}, light = {0.52,0.54,0.48}, eye = {0.55,1.0,0.60}, glow = {0.40,1.0,0.50} } },
+}
+
+local function pickEnemyType()
+  local pool, total = {}, 0
+  for _, ty in ipairs(ENEMY_TYPES) do
+    if (game.wave or 1) >= (ty.minWave or 1) then total = total + ty.weight; pool[#pool + 1] = ty end
+  end
+  if total <= 0 then return ENEMY_TYPES[1] end
+  local r = love.math.random() * total
+  for _, ty in ipairs(pool) do
+    r = r - ty.weight
+    if r <= 0 then return ty end
+  end
+  return pool[#pool]
+end
+
 local function spawnEnemy()
   if game.enemiesSpawned >= game.enemiesTotal then return end
   local isBossWave = (game.wave % 5 == 0)
@@ -648,22 +685,38 @@ local function spawnEnemy()
   local edge = love.math.random(1, 4)
   local x = edge == 1 and 0 or (edge == 2 and game.worldWidth or love.math.random() * game.worldWidth)
   local y = edge == 3 and 0 or (edge == 4 and game.worldHeight or love.math.random() * game.worldHeight)
-  -- Carmesi domina pronto; las otras estirpes aparecen para dar variedad
-  local variant = (love.math.random() < 0.45) and 1 or love.math.random(2, #ENEMY_VARIANTS)
+
+  local ty = pickEnemyType()
+  local baseSpeed = 52 + math.min(34, game.wave * 2.3)
+  local hp = ty.hp + math.floor(game.wave / 8)        -- se endurecen con las oleadas
+  local variant, palette
+  if ty.shape == "beast" then
+    variant = (love.math.random() < 0.5) and 1 or love.math.random(2, #ENEMY_VARIANTS)
+    palette = ENEMY_VARIANTS[variant]
+  else
+    palette = ty.col
+  end
+  local ranged = (ty.shoot or 0) > 0
   table.insert(game.enemies, {
     isBoss = false,
     x = x,
     y = y,
-    width = 19,
-    height = 25,
-    scale = 0.72 * (0.9 + love.math.random() * 0.3), -- ligera variacion de tamano
-    speed = 52 + math.min(26, game.wave * 2),
-    hp = 1,
-    maxHp = 1,
-    shootTimer = math.max(1.3, 2.8 - game.wave * 0.08),
+    width = 26 * ty.scale,
+    height = 34 * ty.scale,
+    scale = ty.scale * (0.92 + love.math.random() * 0.16),
+    speed = baseSpeed * (ty.speedMul or 1) * ULTRA_SPEED,
+    hp = hp,
+    maxHp = hp,
+    shape = ty.shape,
+    ranged = ranged,
+    shootInterval = ranged and (ty.shoot * ULTRA_SHOT) or 0,
+    shootTimer = ranged and (ty.shoot * ULTRA_SHOT) or 999,
+    touchDmg = ty.touchDmg or 8,
+    touchCD = 0,
     hitFlash = 0,
+    walkTimer = 0,
     variant = variant,
-    palette = ENEMY_VARIANTS[variant],
+    palette = palette,
   })
   game.enemiesSpawned = game.enemiesSpawned + 1
 end
@@ -682,14 +735,15 @@ local function startWave(waveNumber)
     local bossIndex = ((bossTier - 1) % #VENEZUELAN_BOSSES) + 1
     game.currentBossData = VENEZUELAN_BOSSES[bossIndex]
     game.lastBossData = VENEZUELAN_BOSSES[bossIndex] -- se conserva para el Game Over
-    game.enemiesTotal = 1 + math.min(5, 1 + bossTier) -- 1 Boss + esbirros
-    game.spawnInterval = 2.0
-    game.maxEnemies = 5
+    game.enemiesTotal = 1 + math.min(8, 2 + bossTier) -- 1 Boss + más esbirros (ULTRA)
+    game.spawnInterval = 1.5
+    game.maxEnemies = 7
   else
     game.currentBossData = nil
-    game.enemiesTotal = 4 + (game.wave * 2) -- Oleada 1: 6, Oleada 2: 8, Oleada 3: 10...
-    game.spawnInterval = math.max(1.2, 3.2 - game.wave * 0.14)
-    game.maxEnemies = math.min(8, 3 + math.floor(game.wave * 0.7))
+    -- ULTRADIFÍCIL: más enemigos, aparecen más rápido y más a la vez
+    game.enemiesTotal = 7 + (game.wave * 3)                    -- Oleada 1: 10, 2: 13, 3: 16...
+    game.spawnInterval = math.max(0.5, 2.3 - game.wave * 0.14)
+    game.maxEnemies = math.min(18, 6 + game.wave)
   end
   game.spawnTimer = 0.5
   if isBossWave then Audio.playBoss(game.currentBossData and game.currentBossData.id) else Audio.playSfx("waveStart", 0.6) end
@@ -876,6 +930,30 @@ local function fireFearShot(enemy)
   end
 end
 
+-- Proyectil de jefe con patrones avanzados (ondas serpenteantes, anillos, perseguidores).
+-- extra: { radius, waveAmp, waveFreq, phase, homing, isBoomerang }
+local function addBossShot(x, y, ang, speed, shotType, extra)
+  local s = {
+    x = x, y = y,
+    vx = math.cos(ang) * speed,
+    vy = math.sin(ang) * speed,
+    radius = 12,
+    shotType = shotType,
+    animTime = 0,
+    ang = ang,
+    speed = speed,
+  }
+  if extra then
+    if extra.radius then s.radius = extra.radius end
+    s.waveAmp = extra.waveAmp
+    s.waveFreq = extra.waveFreq
+    s.phase = extra.phase
+    s.homing = extra.homing
+    s.isBoomerang = extra.isBoomerang
+  end
+  table.insert(game.fearShots, s)
+end
+
 local function updateKeyboardInput()
   local moveX, moveY = 0, 0
   if love.keyboard.isDown("a", "left") then moveX = moveX - 1 end
@@ -944,6 +1022,31 @@ local function addFloatingText(text, x, y, col)
     col = col or { 1.0, 0.88, 0.30 },
     life = 1.6,
   })
+end
+
+-- Aplica MIEDO al jugador (por disparo o por contacto). Respeta resistencia,
+-- el revivir del Cirio de las Ánimas y provoca el Game Over al llegar a 100.
+local function damagePlayerFear(amount)
+  local player = game.player
+  if not player then return end
+  local pSkills = player.bossSkills or {}
+  local dmg = math.floor(amount * (player.fearResistance or 1.0))
+  game.fear = math.min(100, game.fear + dmg)
+  if game.fear >= 100 then
+    if pSkills["boss_animas"] and not player.animasReviveUsed then
+      player.animasReviveUsed = true
+      game.fear = 35
+      game.screenShake = 0.50
+      addFloatingText("¡EL CIRIO BENDITO ABSORBIO LA DERROTA!", player.x, player.y - 50, { 1.0, 0.92, 0.50 })
+      table.insert(game.bossEffects, { kind = "player_animas_nova", x = player.x, y = player.y, radius = 30, maxRadius = 380, life = 1.2 })
+      for _, e in ipairs(game.enemies) do
+        e.hp = (e.hp or 1) - 4
+        e.hitFlash = 0.3
+      end
+    else
+      game.state = "gameover"
+    end
+  end
 end
 
 -- Dispara el efecto de una habilidad activa (control de masas + daño leve)
@@ -1130,6 +1233,10 @@ local function updateVenezuelanBoss(enemy, dt)
           y = player.y - 15,
           life = 0.40,
         })
+        -- ONDA DE GARRAS: al impactar libera un anillo de tajos carmesí
+        for k = 0, 5 do
+          addBossShot(enemy.x, enemy.y - 10, k / 6 * math.pi * 2, 165, "cabron", { radius = 11 })
+        end
         enemy.state = "fatigue"
         enemy.stateTimer = 1.3
         if game.fear >= 100 then game.state = "gameover" end
@@ -1144,7 +1251,7 @@ local function updateVenezuelanBoss(enemy, dt)
       enemy.y = enemy.y + normY * 26 * dt
       if enemy.stateTimer <= 0 then
         enemy.state = "stalk"
-        enemy.aiTimer = 3.2
+        enemy.aiTimer = 2.6
       end
     end
 
@@ -1172,6 +1279,12 @@ local function updateVenezuelanBoss(enemy, dt)
           maxRadius = 180,
           life = 0.95,
         })
+        -- REMOLINO DE LÁGRIMAS: espiral de agua cian; algunas gotas te persiguen
+        local base = math.atan2(dy, dx)
+        for k = 0, 7 do
+          addBossShot(enemy.x, enemy.y - 20, base + k / 8 * math.pi * 2 + 0.2, 100 + k * 8, "llorona",
+            { radius = 11, homing = (k % 4 == 0) and 0.7 or nil })
+        end
       end
 
     elseif enemy.state == "scream" then
@@ -1200,11 +1313,11 @@ local function updateVenezuelanBoss(enemy, dt)
         player.x = clamp(player.x - normX * 45, 20, game.worldWidth - 20)
         player.y = clamp(player.y - normY * 45, 40, game.worldHeight - 20)
         enemy.state = "drift"
-        enemy.aiTimer = 3.6
+        enemy.aiTimer = 2.9
         if game.fear >= 100 then game.state = "gameover" end
       elseif enemy.stateTimer <= 0 then
         enemy.state = "drift"
-        enemy.aiTimer = 3.2
+        enemy.aiTimer = 2.7
       end
     end
 
@@ -1217,7 +1330,7 @@ local function updateVenezuelanBoss(enemy, dt)
     enemy.y = enemy.y + normY * spd * dt
 
     if enemy.aiTimer <= 0 then
-      enemy.aiTimer = 3.4
+      enemy.atkCount = (enemy.atkCount or 0) + 1
       enemy.attackAnim = 0.7; enemy.attackAnimMax = 0.7
       table.insert(game.bossEffects, {
         kind = "silbon_whistle",
@@ -1227,16 +1340,21 @@ local function updateVenezuelanBoss(enemy, dt)
         maxRadius = 220,
         life = 1.2,
       })
-      table.insert(game.fearShots, {
-        x = enemy.x,
-        y = enemy.y - 25,
-        vx = normX * 190,
-        vy = normY * 190,
-        radius = 12,
-        shotType = "silbon",
-        animTime = 0,
-        isBoomerang = true,
-      })
+      local base = math.atan2(dy, dx)
+      if enemy.atkCount % 3 == 0 then
+        -- SILBIDO ESPIRAL: anillo de huesos en todas direcciones (hay que moverse)
+        enemy.aiTimer = 3.8
+        for k = 0, 9 do
+          addBossShot(enemy.x, enemy.y - 25, base + k / 10 * math.pi * 2, 150, "silbon", { radius = 11 })
+        end
+      else
+        -- OLEADA SERPENTEANTE: abanico de 5 huesos que ondulan como olas
+        enemy.aiTimer = 2.3
+        for k = -2, 2 do
+          addBossShot(enemy.x, enemy.y - 25, base + k * 0.20, 185, "silbon",
+            { waveAmp = 85, waveFreq = 7.5, phase = k * 0.7, radius = 12, isBoomerang = true })
+        end
+      end
     end
 
   elseif id == "duendes" then
@@ -1248,23 +1366,26 @@ local function updateVenezuelanBoss(enemy, dt)
     enemy.y = enemy.y + normY * spd * dt
 
     if enemy.aiTimer <= 0 then
-      enemy.aiTimer = 2.8
+      enemy.atkCount = (enemy.atkCount or 0) + 1
       enemy.attackAnim = 0.7; enemy.attackAnimMax = 0.7
-      table.insert(game.duendeTraps, {
-        x = enemy.x,
-        y = enemy.y,
-        life = 25,
-      })
-      for mi = 1, 2 do
-        local mAngle = math.atan2(dy, dx) + (mi == 1 and 0.28 or -0.28)
-        table.insert(game.fearShots, {
-          x = enemy.x,
-          y = enemy.y - 12,
-          vx = math.cos(mAngle) * 210,
-          vy = math.sin(mAngle) * 210,
-          radius = 10,
-          shotType = "duendes",
-          animTime = 0,
+      table.insert(game.duendeTraps, { x = enemy.x, y = enemy.y, life = 25 })
+      local base = math.atan2(dy, dx)
+      if enemy.atkCount % 2 == 0 then
+        -- LLUVIA DE ORO: abanico amplio de 7 monedas
+        enemy.aiTimer = 2.4
+        for k = -3, 3 do
+          addBossShot(enemy.x, enemy.y - 12, base + k * 0.26, 205, "duendes", { radius = 10 })
+        end
+      else
+        -- MONEDAS CAZADORAS: 3 monedas que te persiguen + trampa bajo tus pies
+        enemy.aiTimer = 2.6
+        for k = -1, 1 do
+          addBossShot(enemy.x, enemy.y - 12, base + k * 0.4, 175, "duendes", { radius = 10, homing = 1.4 })
+        end
+        table.insert(game.duendeTraps, {
+          x = player.x + (love.math.random() - 0.5) * 60,
+          y = player.y + (love.math.random() - 0.5) * 60,
+          life = 20,
         })
       end
     end
@@ -1278,17 +1399,22 @@ local function updateVenezuelanBoss(enemy, dt)
     enemy.y = enemy.y + normY * spd * dt
 
     if enemy.aiTimer <= 0 then
-      enemy.aiTimer = 3.2
+      enemy.atkCount = (enemy.atkCount or 0) + 1
       enemy.attackAnim = 0.7; enemy.attackAnimMax = 0.7
-      table.insert(game.fearShots, {
-        x = enemy.x,
-        y = enemy.y - 20,
-        vx = normX * 115,
-        vy = normY * 115,
-        radius = 12,
-        shotType = "animas",
-        animTime = 0,
-      })
+      local base = math.atan2(dy, dx)
+      if enemy.atkCount % 2 == 0 then
+        -- PROCESIÓN DE CIRIOS: muralla circular de llamas lentas que se expande
+        enemy.aiTimer = 3.8
+        for k = 0, 7 do
+          addBossShot(enemy.x, enemy.y - 20, base + k / 8 * math.pi * 2, 95, "animas", { radius = 12 })
+        end
+      else
+        -- ALMAS EN PENA: 2 cirios que te persiguen lentamente
+        enemy.aiTimer = 2.8
+        for k = -1, 1, 2 do
+          addBossShot(enemy.x, enemy.y - 20, base + k * 0.3, 120, "animas", { radius = 12, homing = 0.9 })
+        end
+      end
     end
 
   elseif id == "brujas" then
@@ -1302,17 +1428,20 @@ local function updateVenezuelanBoss(enemy, dt)
     enemy.y = enemy.y + (normY * spd + perpY * wobble) * dt
 
     if enemy.aiTimer <= 0 then
-      enemy.aiTimer = 2.6
+      enemy.atkCount = (enemy.atkCount or 0) + 1
       enemy.attackAnim = 0.7; enemy.attackAnimMax = 0.7
-      table.insert(game.fearShots, {
-        x = enemy.x,
-        y = enemy.y - 15,
-        vx = normX * 220,
-        vy = normY * 220,
-        radius = 12,
-        shotType = "brujas",
-        animTime = 0,
-      })
+      local base = math.atan2(dy, dx)
+      if enemy.atkCount % 3 == 0 then
+        -- ESTRELLA PERSEGUIDORA: una estrella mágica que te caza
+        enemy.aiTimer = 2.2
+        addBossShot(enemy.x, enemy.y - 15, base, 170, "brujas", { radius = 12, homing = 1.6 })
+      else
+        -- LLUVIA DE ESTRELLAS: abanico de 4 estrellas veloces
+        enemy.aiTimer = 2.3
+        for k = 0, 3 do
+          addBossShot(enemy.x, enemy.y - 15, base + (k - 1.5) * 0.24, 225, "brujas", { radius = 12 })
+        end
+      end
     end
   end
 end
@@ -1353,10 +1482,23 @@ local function updateGame(dt)
         enemy.facingY = dy / magnitude
         enemy.walkTimer = (enemy.walkTimer or 0) + dt * 11
       end
-      enemy.shootTimer = (enemy.shootTimer or 2.5) - dt
-      if enemy.shootTimer <= 0 then
-        fireFearShot(enemy)
-        enemy.shootTimer = 2.5
+      -- Disparo de miedo (solo los tipos de rango)
+      if enemy.ranged then
+        enemy.shootTimer = (enemy.shootTimer or 2.5) - dt
+        if enemy.shootTimer <= 0 then
+          fireFearShot(enemy)
+          enemy.shootTimer = enemy.shootInterval or 2.5
+        end
+      end
+      -- Daño por contacto cuerpo a cuerpo (todo monstruo que te alcanza)
+      enemy.touchCD = math.max(0, (enemy.touchCD or 0) - dt)
+      if enemy.touchCD <= 0 then
+        local pl, pt, pw, ph = playerBoundsAt(game.player.x, game.player.y)
+        if overlapsCircleRect(enemy.x, enemy.y - (enemy.height or 24) * 0.4, (enemy.width or 20) * 0.55, pl, pt, pw, ph) then
+          damagePlayerFear(enemy.touchDmg or 8)
+          enemy.touchCD = 1.0
+          enemy.hitFlash = math.max(enemy.hitFlash or 0, 0.1)
+        end
       end
     end
   end
@@ -1559,6 +1701,25 @@ local function updateGame(dt)
   local playerLeft, playerTop, playerWidth, playerHeight = playerBoundsAt(game.player.x, game.player.y)
   for index = #game.fearShots, 1, -1 do
     local shot = game.fearShots[index]
+    -- Movimiento especial de proyectiles de jefe
+    if shot.waveAmp then
+      -- Avance serpenteante: oscila perpendicular al rumbo (olas)
+      shot.phase = (shot.phase or 0) + (shot.waveFreq or 6) * dt
+      local fx, fy = math.cos(shot.ang or 0), math.sin(shot.ang or 0)
+      local perp = math.cos(shot.phase) * shot.waveAmp
+      shot.vx = fx * (shot.speed or 160) - fy * perp
+      shot.vy = fy * (shot.speed or 160) + fx * perp
+    elseif shot.homing then
+      -- Perseguidor: gira su velocidad hacia el jugador
+      local hx, hy = game.player.x - shot.x, game.player.y - shot.y
+      local hm = length(hx, hy)
+      if hm > 0 then
+        local sp = length(shot.vx, shot.vy)
+        if sp < 1 then sp = shot.speed or 140 end
+        shot.vx = shot.vx + (hx / hm * sp - shot.vx) * shot.homing * dt
+        shot.vy = shot.vy + (hy / hm * sp - shot.vy) * shot.homing * dt
+      end
+    end
     shot.x = shot.x + shot.vx * dt
     shot.y = shot.y + shot.vy * dt
     shot.animTime = (shot.animTime or 0) + dt
@@ -1573,24 +1734,7 @@ local function updateGame(dt)
         game.player.y = clamp(game.player.y + math.sin(angle) * 115, 50, game.worldHeight - 30)
         table.insert(game.bossEffects, { kind = "duende_poof", x = game.player.x, y = game.player.y, life = 0.6 })
       else
-        local damage = math.floor(20 * (game.player.fearResistance or 1.0))
-        game.fear = math.min(100, game.fear + damage)
-        -- Si llega a 100 y tiene la habilidad de Las Ánimas: Salvación del Cirio
-        if game.fear >= 100 then
-          if pSkills["boss_animas"] and not game.player.animasReviveUsed then
-            game.player.animasReviveUsed = true
-            game.fear = 35
-            game.screenShake = 0.50
-            addFloatingText("¡EL CIRIO BENDITO ABSORBIO LA DERROTA!", game.player.x, game.player.y - 50, { 1.0, 0.92, 0.50 })
-            table.insert(game.bossEffects, { kind = "player_animas_nova", x = game.player.x, y = game.player.y, radius = 30, maxRadius = 380, life = 1.2 })
-            for _, e in ipairs(game.enemies) do
-              e.hp = (e.hp or 1) - 4
-              e.hitFlash = 0.3
-            end
-          else
-            game.state = "gameover"
-          end
-        end
+        damagePlayerFear(20)
       end
       table.remove(game.fearShots, index)
     elseif shot.x < 0 or shot.x > game.worldWidth or shot.y < 0 or shot.y > game.worldHeight then
@@ -2909,6 +3053,301 @@ local function drawVenezuelanBoss(enemy)
   love.graphics.pop() -- fin de translate(x, y)
 end
 
+-- Barra de vida compacta sobre cualquier enemigo con más de 1 de vida
+local function drawMiniHpBar(enemy)
+  if not (enemy.maxHp and enemy.maxHp > 1) then return end
+  local pct = clamp((enemy.hp or 0) / enemy.maxHp, 0, 1)
+  local w = math.min(40, 20 + enemy.maxHp * 1.2)
+  local bx = enemy.x - w / 2
+  local by = enemy.y - (enemy.height or 24) - 12
+  love.graphics.setColor(0.05, 0.07, 0.09, 0.85)
+  love.graphics.rectangle("fill", bx, by, w, 4, 2, 2)
+  local r, g, b = 0.95, 0.25, 0.28
+  if pct > 0.6 then r, g, b = 0.70, 0.90, 0.40 elseif pct > 0.3 then r, g, b = 0.98, 0.80, 0.30 end
+  love.graphics.setColor(r, g, b)
+  love.graphics.rectangle("fill", bx + 1, by + 1, (w - 2) * pct, 2, 1, 1)
+end
+
+-- Monstruos tenebrosos, detallados y ANIMADOS (el que llama ya aplicó translate+scale).
+-- w = fase de marcha (avanza al moverse); tt = segundos reales (ciclos de idle).
+local function drawCreepyMonster(enemy, t)
+  local p = enemy.palette or { aura = {0.3,0.1,0.1}, dark = {0.2,0.08,0.1}, body = {0.4,0.14,0.18}, light = {0.7,0.3,0.3}, eye = {1,0.6,0.2}, glow = {1,0.3,0.1} }
+  local function C(c, a) love.graphics.setColor(c[1], c[2], c[3], a or 1) end
+  local function L(wd) love.graphics.setLineWidth(wd) end
+  local function mix(a, b, f) return { a[1] + (b[1]-a[1])*f, a[2] + (b[2]-a[2])*f, a[3] + (b[3]-a[3])*f } end
+  local w = enemy.walkTimer or 0
+  local tt = t / 6
+  local look = enemy.facingX or 0
+  local lx = look < -0.15 and -1 or (look > 0.15 and 1 or 0)
+  local dir = (lx ~= 0) and lx or 1
+  local breath = math.sin(tt * 2.2)
+  local BLK, WHT = { 0, 0, 0 }, { 1, 1, 1 }
+  local shade   = mix(p.dark, BLK, 0.4)      -- sombra profunda (volumen)
+  local midtone = mix(p.dark, p.body, 0.55)  -- medio tono
+  local hi      = mix(p.light, WHT, 0.4)     -- luz alta
+  local rim     = mix(p.light, p.glow, 0.45) -- luz de borde cálida
+  local throat  = { 0.04, 0.0, 0.0 }
+  local bone    = { 0.96, 0.94, 0.87 }
+
+  if enemy.shape == "larva" then
+    -- SANGUIJUELA: cuerpo segmentado y húmedo que ondula, boca-ventosa con garganta y dientes
+    C(p.glow, 0.07); love.graphics.ellipse("fill", -dir * 9, 0.5, 12, 2.6)          -- charco de baba
+    C(rim, 0.16); love.graphics.circle("fill", -dir * 11, 0.5 + math.sin(tt * 3) * 0.5, 1.2)
+    for i = 4, 0, -1 do
+      local px = dir * (7 - i * 3.4)
+      local py = -4.6 + math.sin(w * 2.2 - i * 0.95) * 2.0 - i * 0.15
+      local r = 6.4 - i * 0.72
+      C(shade);   love.graphics.ellipse("fill", px, py + 1.6, r + 1.1, r * 0.86 + 1.2)   -- vientre en sombra
+      C(p.dark);  love.graphics.ellipse("fill", px, py + 0.4, r + 0.3, r * 0.86)
+      C(p.body);  love.graphics.ellipse("fill", px, py - 0.3, r, r * 0.8)
+      C(midtone, 0.8); love.graphics.ellipse("fill", px, py - r * 0.3, r * 0.78, r * 0.5) -- lomo
+      C(shade, 0.55); love.graphics.ellipse("line", px + r * 0.72, py, 1.1, r * 0.72)     -- surco entre anillos
+      C(hi, 0.5);  love.graphics.ellipse("fill", px - 1.2, py - r * 0.55, r * 0.5, 1.5)   -- brillo húmedo
+    end
+    local hx, hy = dir * 8.6, -6 + math.sin(w * 2.2 + 0.6) * 1.7
+    C(shade);  love.graphics.circle("fill", hx, hy + 1.4, 5.7)
+    C(p.dark); love.graphics.circle("fill", hx, hy + 0.3, 5.3)
+    C(p.body); love.graphics.circle("fill", hx, hy - 0.4, 4.9)
+    C(hi, 0.45); love.graphics.ellipse("fill", hx - 1.6, hy - 2.6, 2.2, 1.3)
+    C(midtone); L(1.6)                                                              -- pinzas mandibulares
+    local pinch = math.sin(w * 3) * 1.1
+    love.graphics.line(hx + dir * 3, hy - 1, hx + dir * 6.5, hy - 3 - pinch)
+    love.graphics.line(hx + dir * 3, hy + 1.5, hx + dir * 6.5, hy + 3.5 + pinch)
+    local gape = 1.5 + (math.sin(w * 3) * 0.5 + 0.5) * 1.8
+    local mx = hx + dir * 1.3
+    C(shade);  love.graphics.circle("fill", mx, hy, gape + 1.6)
+    C(throat); love.graphics.circle("fill", mx, hy, gape + 0.9)                     -- garganta negra
+    C({ 0.45, 0.08, 0.1 }, 0.7); love.graphics.circle("fill", mx, hy, gape * 0.5)   -- carne interna
+    C(bone)                                                                         -- aro de dientes
+    for k = 0, 9 do
+      local a = k / 10 * math.pi * 2
+      local rr = gape + 1.2
+      love.graphics.polygon("fill",
+        mx + math.cos(a - 0.12) * rr, hy + math.sin(a - 0.12) * rr,
+        mx + math.cos(a + 0.12) * rr, hy + math.sin(a + 0.12) * rr,
+        mx + math.cos(a) * (rr - 1.3), hy + math.sin(a) * (rr - 1.3))
+    end
+    C(p.glow, 0.5); love.graphics.circle("fill", hx - dir * 1.9, hy - 3.7, 1.8)
+    C(p.eye); love.graphics.circle("fill", hx - dir * 1.9, hy - 3.7, 1.1)
+    C(BLK); love.graphics.circle("fill", hx - dir * 1.6, hy - 3.7, 0.55)
+    C(WHT, 0.85); love.graphics.circle("fill", hx - dir * 2.3, hy - 4.2, 0.35)
+    C(p.dark); L(1)                                                                 -- antena luminiscente
+    local aw = math.sin(tt * 9) * 1.7
+    love.graphics.line(hx + dir * 2, hy - 3.5, hx + dir * 5.5, hy - 7 + aw)
+    C(p.glow, 0.6); love.graphics.circle("fill", hx + dir * 5.5, hy - 7 + aw, 0.9)
+
+  elseif enemy.shape == "spider" then
+    -- ARAÑA: 8 patas articuladas y vellosas, abdomen con marca de reloj de arena, 8 ojos
+    local bobY = -9 + math.abs(math.sin(w * 2)) * 1.1
+    for i = 1, 4 do
+      for _, sgn in ipairs({ -1, 1 }) do
+        local gait = math.sin(w * 2 + (i % 2) * math.pi + (sgn > 0 and math.pi or 0))
+        local spread = 9 + i * 1.7
+        local kneeX, kneeY = sgn * (spread * 0.55), bobY - 6 - math.abs(gait) * 1.7
+        local footX, footY = sgn * (spread + 2), -1 + gait * 2.7
+        C(shade);  L(3); love.graphics.line(sgn * 3, bobY + 1, kneeX, kneeY)        -- fémur
+        C(p.dark); L(2); love.graphics.line(kneeX, kneeY, footX, footY)            -- tibia
+        C(p.dark); love.graphics.circle("fill", kneeX, kneeY, 1.6)                 -- rodilla
+        C(midtone, 0.6); L(1)                                                      -- vello
+        for h = 0.35, 0.85, 0.25 do
+          local hxp, hyp = kneeX + (footX - kneeX) * h, kneeY + (footY - kneeY) * h
+          love.graphics.line(hxp, hyp, hxp + sgn * 1.5, hyp - 1.5)
+        end
+      end
+    end
+    L(1)
+    C(shade);  love.graphics.ellipse("fill", -dir * 2, bobY + 1.5, 10, 9)          -- abdomen
+    C(p.dark); love.graphics.ellipse("fill", -dir * 2, bobY, 9.3, 8.3)
+    C(p.body); love.graphics.ellipse("fill", -dir * 2, bobY - 0.6, 8, 6.8)
+    C(midtone, 0.7); love.graphics.ellipse("fill", -dir * 2, bobY - 2, 5.5, 4)
+    C(hi, 0.3); love.graphics.ellipse("fill", -dir * 2 - 2.5, bobY - 3.5, 3, 1.8)
+    C(p.glow, 0.8)                                                                 -- marca de reloj de arena
+    love.graphics.polygon("fill", -dir * 2 - 2.4, bobY - 2, -dir * 2 + 2.4, bobY - 2, -dir * 2, bobY)
+    love.graphics.polygon("fill", -dir * 2 - 2.4, bobY + 2.6, -dir * 2 + 2.4, bobY + 2.6, -dir * 2, bobY)
+    C(shade, 0.6); L(1)                                                            -- vello dorsal
+    for k = -2, 2 do love.graphics.line(-dir * 2 + k * 1.6, bobY - 5, -dir * 2 + k * 2.4, bobY - 9) end
+    local chx = dir * 5.5                                                          -- cefalotórax
+    C(shade);  love.graphics.circle("fill", chx, bobY - 2.5, 5.4)
+    C(p.dark); love.graphics.circle("fill", chx, bobY - 3, 4.8)
+    C(p.body); love.graphics.circle("fill", chx, bobY - 3.6, 3.6)
+    local fang = (math.sin(w * 4) * 0.5 + 0.5) * 1.8
+    C(midtone)                                                                     -- quelíceros
+    love.graphics.polygon("fill", chx - 2.6, bobY, chx - 0.6, bobY, chx - 2, bobY + 2)
+    love.graphics.polygon("fill", chx + 2.6, bobY, chx + 0.6, bobY, chx + 2, bobY + 2)
+    C(bone)
+    love.graphics.polygon("fill", chx - 2, bobY + 1, chx - 1, bobY + 1, chx - 1.6, bobY + 4 + fang)
+    love.graphics.polygon("fill", chx + 2, bobY + 1, chx + 1, bobY + 1, chx + 1.6, bobY + 4 + fang)
+    C(p.glow, 0.3 + 0.3 * math.sin(tt * 6)); love.graphics.circle("fill", chx, bobY - 4.3, 4.3)
+    C(p.eye)
+    for _, o in ipairs({ {-2.2,-6,1.5},{2.2,-6,1.5},{-3.4,-4,0.8},{3.4,-4,0.8},{-1.3,-3.3,0.7},{1.3,-3.3,0.7},{-2.6,-2.3,0.6},{2.6,-2.3,0.6} }) do
+      love.graphics.circle("fill", chx + o[1], bobY + o[2], o[3])
+    end
+    C(WHT, 0.9); love.graphics.circle("fill", chx - 2.6, bobY - 6.4, 0.5); love.graphics.circle("fill", chx + 1.8, bobY - 6.4, 0.5)
+
+  elseif enemy.shape == "wraith" then
+    -- ESPECTRO: manto estratificado con dobleces y jirones, rostro craneal, manos óseas
+    local fy = -8 + math.sin(tt * 1.8) * 2.2
+    love.graphics.push(); love.graphics.translate(0, fy); love.graphics.rotate(math.sin(tt * 1.1) * 0.07)
+    C(p.aura, 0.14)
+    for k = -1, 1 do love.graphics.circle("fill", k * 6 + math.sin(tt * 2 + k) * 2, -34 - ((tt * 14 + k * 7) % 16), 2.6) end
+    C(p.aura, 0.18); love.graphics.ellipse("fill", 0, -16, 16, 21)                 -- halo
+    local poly = { 12, -14 }                                                       -- manto exterior ondeante
+    local n = 8
+    for i = 0, n do
+      local fx = 12 - (i / n) * 24
+      local tip = (i % 2 == 0) and (3 + math.sin(tt * 4 + i) * 3) or (-5 + math.sin(tt * 5 + i) * 2)
+      poly[#poly + 1] = fx; poly[#poly + 1] = tip
+    end
+    poly[#poly + 1] = -12; poly[#poly + 1] = -14
+    C(shade);  love.graphics.polygon("fill", poly)
+    C(p.dark); love.graphics.polygon("fill", -9, -15, 0, -31, 9, -15, 7, -5, 3, -11, 0, -4, -3, -11, -7, -5)
+    C(midtone, 0.8); love.graphics.polygon("fill", -6, -17, 0, -29, 6, -17, 4, -9, 0, -13, -4, -9)   -- pecho con luz
+    C(hi, 0.3);  L(1.3); love.graphics.line(-7, -16, -2.5, -28)
+    C(rim, 0.3); L(1);   love.graphics.line(7.5, -15, 3, -27)
+    C(shade);  love.graphics.ellipse("fill", lx * 1.5, -24, 8.5, 9.5)              -- capucha
+    C(p.dark); love.graphics.ellipse("fill", lx * 1.5, -24.5, 7.5, 8.5)
+    C({ 0.02, 0.03, 0.05 }); love.graphics.ellipse("fill", lx * 1.5, -22.5, 6, 7.2)
+    C(mix(p.light, p.dark, 0.3), 0.5)                                              -- pómulos del cráneo
+    love.graphics.ellipse("fill", -2.6 + lx, -24.5, 2.3, 3); love.graphics.ellipse("fill", 2.6 + lx, -24.5, 2.3, 3)
+    love.graphics.polygon("fill", lx - 0.8, -21.5, lx + 0.8, -21.5, lx, -19.5)     -- cavidad nasal
+    local flick = 0.55 + 0.45 * math.abs(math.sin(tt * 7))
+    C(p.glow, 0.55 * flick); love.graphics.circle("fill", -2.6 + lx, -23, 2.8); love.graphics.circle("fill", 2.6 + lx, -23, 2.8)
+    C(p.eye, flick); love.graphics.circle("fill", -2.6 + lx, -23, 1.3); love.graphics.circle("fill", 2.6 + lx, -23, 1.3)
+    C(WHT, 0.5 * flick); love.graphics.circle("fill", -2.6 + lx, -23, 0.5); love.graphics.circle("fill", 2.6 + lx, -23, 0.5)
+    C(p.light, 0.85); L(1.3)                                                       -- manos óseas con dedos
+    local claw = math.sin(tt * 2) * 1.5
+    for f = -1, 1 do love.graphics.line(-9 - f * 0.5, -12, -12 - f, -7 + claw + f) end
+    for f = -1, 1 do love.graphics.line(9 + f * 0.5, -12, 12 + f, -7 - claw + f) end
+    C(midtone); love.graphics.circle("fill", -9, -12.5, 1.6); love.graphics.circle("fill", 9, -12.5, 1.6)
+    love.graphics.pop()
+
+  elseif enemy.shape == "eye" then
+    -- OJO: esclerótica sombreada, venas ramificadas, iris con estrías, pupila, parpadeo, lágrima
+    local fy = -14 + math.sin(tt * 1.6) * 2.2
+    C(p.dark); L(2.6)                                                              -- tentáculos
+    for i = -2, 2 do
+      local bx = i * 3.6
+      love.graphics.line(bx, fy + 6, bx + math.sin(tt * 2 + i) * 3, fy + 12, bx + math.sin(tt * 2 + i + 1) * 5, fy + 20)
+    end
+    C(shade); for i = -2, 2 do local bx = i * 3.6; love.graphics.circle("fill", bx + math.sin(tt * 2 + i + 1) * 5, fy + 20, 1.3) end
+    L(1)
+    C(shade);  love.graphics.circle("fill", 0, fy + 0.6, 11.8)
+    C(mix(p.light, p.dark, 0.5)); love.graphics.circle("fill", 0, fy, 11)          -- oclusión de borde
+    C(p.light); love.graphics.circle("fill", 0, fy, 10)
+    C(hi, 0.45); love.graphics.circle("fill", -2.5, fy - 2.5, 5)                   -- gradiente claro
+    local vp = 0.35 + 0.25 * math.sin(tt * 5)                                      -- venas ramificadas
+    C(p.glow, vp); L(1.2)
+    love.graphics.line(-9, fy + 1, -5, fy + 0.5, -3, fy + 2); love.graphics.line(-5, fy + 0.5, -4, fy - 2)
+    love.graphics.line(9, fy - 1, 5, fy - 0.5, 4, fy + 2); love.graphics.line(5, fy - 0.5, 6, fy + 3)
+    love.graphics.line(-4, fy - 8, -2, fy - 4); love.graphics.line(5, fy + 7, 2, fy + 4)
+    local ox = lx * 3.2
+    C(mix(p.body, BLK, 0.3)); love.graphics.circle("fill", ox, fy, 5.4)            -- iris
+    C(p.body); love.graphics.circle("fill", ox, fy, 4.8)
+    C(p.eye);  love.graphics.circle("fill", ox, fy, 3.8)
+    C(mix(p.eye, BLK, 0.4), 0.7); L(0.8)                                           -- estrías radiales
+    for k = 0, 11 do
+      local a = k / 12 * math.pi * 2
+      love.graphics.line(ox + math.cos(a) * 1.8, fy + math.sin(a) * 1.8, ox + math.cos(a) * 3.6, fy + math.sin(a) * 3.6)
+    end
+    local dil = 1.8 + (math.sin(tt * 3) * 0.5 + 0.5) * 1.3                         -- pupila
+    C(BLK); love.graphics.circle("fill", ox, fy, dil)
+    C(rim, 0.5); L(0.8); love.graphics.circle("line", ox, fy, dil)
+    C(WHT, 0.9); love.graphics.circle("fill", ox - 1.8, fy - 2, 1.2)
+    C(WHT, 0.5); love.graphics.circle("fill", ox + 1.5, fy + 1.3, 0.6)
+    C(rim, 0.4); love.graphics.ellipse("fill", ox - 6, fy + 8 + (tt * 6 % 6), 1, 2) -- lágrima
+    local bt = tt % 3.0                                                            -- parpadeo con párpados
+    local lid = (bt < 0.24) and (1 - math.abs(bt - 0.12) / 0.12) or 0
+    if lid > 0 then
+      C(mix(p.dark, p.body, 0.3))
+      love.graphics.ellipse("fill", 0, fy - 10 + lid * 10, 11, lid * 10 + 0.5)
+      love.graphics.ellipse("fill", 0, fy + 10 - lid * 10, 11, lid * 10 + 0.5)
+    end
+
+  elseif enemy.shape == "maw" then
+    -- DEVORADOR: cuerpo verrugoso, encía, garganta, lengua, dientes variados, babas que gotean
+    local bob = math.abs(breath) * 1.2
+    local open = 2.5 + (math.sin(w * 3) * 0.5 + 0.5) * 7
+    local my = -10 - bob
+    C(shade);  love.graphics.ellipse("fill", 0, -10 - bob, 15.5, 13.5)
+    C(p.dark); love.graphics.ellipse("fill", 0, -11 - bob, 14.5, 12.5)
+    C(p.body); love.graphics.ellipse("fill", 0, -12 - bob, 13, 11)
+    C(midtone, 0.7); love.graphics.ellipse("fill", 0, -15 - bob, 9, 6)
+    C(hi, 0.3); love.graphics.ellipse("fill", -4, -19 - bob, 5, 2.4)
+    for _, b in ipairs({ {-9,-10,1.4},{8,-8,1.6},{-6,-16,1.2},{9,-15,1.1},{2,-6,1.3} }) do   -- verrugas
+      C(shade, 0.6); love.graphics.circle("fill", b[1], b[2] - bob, b[3])
+      C(hi, 0.22); love.graphics.circle("fill", b[1] - 0.4, b[2] - 0.5 - bob, b[3] * 0.45)
+    end
+    C(mix(p.body, p.glow, 0.5)); love.graphics.ellipse("fill", 0, my, 10, open + 1.5)         -- encía
+    C(throat); love.graphics.ellipse("fill", 0, my, 9, open)                                  -- garganta
+    C({ 0.5, 0.1, 0.12 }); love.graphics.ellipse("fill", 0, my + open * 0.45, 4.5, open * 0.35) -- lengua
+    C({ 0.72, 0.2, 0.22 }, 0.6); love.graphics.ellipse("fill", 0, my + open * 0.45, 2, open * 0.2)
+    C(bone)                                                                                    -- dientes variados
+    for k = 0, 13 do
+      local a = k / 14 * math.pi * 2
+      local sz = (k % 7 == 0) and 2.3 or 1.5
+      local ox2, oy2 = math.cos(a) * 9, my + math.sin(a) * open
+      local ix2, iy2 = math.cos(a) * (6 - sz * 0.3), my + math.sin(a) * (open * 0.48)
+      love.graphics.polygon("fill", ox2 - math.sin(a) * sz * 0.7, oy2 + math.cos(a) * sz * 0.7, ox2 + math.sin(a) * sz * 0.7, oy2 - math.cos(a) * sz * 0.7, ix2, iy2)
+    end
+    C({ 0.82, 0.86, 0.72 }, 0.55); L(1.3)                                                      -- babas con gota
+    for _, d in ipairs({ -5, 2, 6 }) do
+      local dl = 3 + (math.sin(tt * 2 + d) * 0.5 + 0.5) * 4.5
+      love.graphics.line(d, my + open * 0.7, d, my + open * 0.7 + dl)
+      love.graphics.circle("fill", d, my + open * 0.7 + dl, 1.1)
+    end
+    C(p.glow, 0.5); love.graphics.circle("fill", -5, -21.5 - bob, 2.4); love.graphics.circle("fill", 5, -21.5 - bob, 2.4)
+    C(p.eye); love.graphics.circle("fill", -5, -21.5 - bob, 1.4); love.graphics.circle("fill", 5, -21.5 - bob, 1.4)
+    C(BLK); love.graphics.circle("fill", -5 + lx * 0.5, -21.5 - bob, 0.7); love.graphics.circle("fill", 5 + lx * 0.5, -21.5 - bob, 0.7)
+    C(WHT, 0.8); love.graphics.circle("fill", -5.6, -22.2 - bob, 0.4); love.graphics.circle("fill", 4.4, -22.2 - bob, 0.4)
+    C(p.dark); love.graphics.ellipse("fill", -5, -23.4 - bob, 2.6, 1.1); love.graphics.ellipse("fill", 5, -23.4 - bob, 2.6, 1.1) -- ceño
+
+  elseif enemy.shape == "golem" then
+    -- OSARIO: brazos con hombro y puño, torso con costillas, núcleo ardiente, cráneo con pómulos
+    local lumber = math.sin(w * 1.6)
+    love.graphics.push(); love.graphics.rotate(lumber * 0.06)
+    C(shade)                                                                       -- brazos (contrafase)
+    love.graphics.ellipse("fill", -15, -13 + lumber * 2.6, 6, 10.5); love.graphics.ellipse("fill", 15, -13 - lumber * 2.6, 6, 10.5)
+    C(p.dark)
+    love.graphics.ellipse("fill", -15, -14 + lumber * 2.6, 5, 9); love.graphics.ellipse("fill", 15, -14 - lumber * 2.6, 5, 9)
+    C(midtone, 0.6); love.graphics.circle("fill", -15, -18 + lumber * 2.6, 3.5); love.graphics.circle("fill", 15, -18 - lumber * 2.6, 3.5)  -- hombros
+    C(shade); love.graphics.circle("fill", -16, -3.5 + lumber * 2.6, 4.3); love.graphics.circle("fill", 16, -3.5 - lumber * 2.6, 4.3)
+    C(p.dark); love.graphics.circle("fill", -16, -4 + lumber * 2.6, 3.8); love.graphics.circle("fill", 16, -4 - lumber * 2.6, 3.8)
+    C(midtone, 0.7); for k = -1, 1 do love.graphics.circle("fill", -16 + k * 1.4, -6 + lumber * 2.6, 0.9); love.graphics.circle("fill", 16 + k * 1.4, -6 - lumber * 2.6, 0.9) end
+    C(shade);  love.graphics.ellipse("fill", 0, -15, 17, 15.5)                     -- torso
+    C(p.dark); love.graphics.ellipse("fill", 0, -16, 15.5, 13.5)
+    C(p.body); love.graphics.ellipse("fill", 0, -17, 13.5, 11.5)
+    C(midtone, 0.6); love.graphics.ellipse("fill", 0, -20, 8, 5)
+    C(hi, 0.25); love.graphics.ellipse("fill", -5, -22, 4, 2)
+    C(shade, 0.8); L(1.6)                                                          -- costillas
+    for k = -1, 1 do love.graphics.line(-8, -18 + k * 4.5, -1, -18 + k * 4.5); love.graphics.line(1, -18 + k * 4.5, 8, -18 + k * 4.5) end
+    C(shade); L(2); love.graphics.line(0, -24, 0, -9)                              -- esternón
+    local gl = 0.4 + 0.35 * (math.sin(tt * 3) * 0.5 + 0.5)                         -- núcleo + grietas ardientes
+    C(p.glow, gl); love.graphics.circle("fill", 0, -16, 3)
+    C(rim, gl); love.graphics.circle("fill", 0, -16, 1.6)
+    C(p.glow, gl * 0.9); L(1.7)
+    love.graphics.line(-5, -23, -1, -17, -3, -9); love.graphics.line(6, -22, 2, -16, 7, -8); love.graphics.line(-7, -14, -2, -16)
+    local sky = -31                                                               -- cráneo detallado
+    C(shade); love.graphics.circle("fill", lx * 1.5, sky + 1.2, 8.8)
+    C(mix(p.light, p.dark, 0.25)); love.graphics.circle("fill", lx * 1.5, sky + 0.3, 8.3)
+    C(p.light); love.graphics.circle("fill", lx * 1.5, sky - 0.3, 7.8)
+    C(hi, 0.4); love.graphics.ellipse("fill", lx * 1.5 - 3, sky - 3, 3, 1.8)
+    C(shade, 0.5); love.graphics.ellipse("fill", lx * 1.5 - 5, sky + 2, 2, 2.5); love.graphics.ellipse("fill", lx * 1.5 + 5, sky + 2, 2, 2.5)  -- pómulos
+    C(mix(p.light, p.dark, 0.25)); love.graphics.rectangle("fill", lx * 1.5 - 4, sky + 5.5, 8, 4.5, 1.5, 1.5)  -- mandíbula
+    C({ 0.02, 0.03, 0.02 }); love.graphics.ellipse("fill", -3 + lx, sky, 2.8, 3.4); love.graphics.ellipse("fill", 3 + lx, sky, 2.8, 3.4)
+    C(p.glow, 0.5 + 0.3 * math.sin(tt * 4)); love.graphics.circle("fill", -3 + lx, sky + 0.3, 1.5); love.graphics.circle("fill", 3 + lx, sky + 0.3, 1.5)
+    C(WHT, 0.5); love.graphics.circle("fill", -3 + lx, sky, 0.5); love.graphics.circle("fill", 3 + lx, sky, 0.5)
+    C({ 0.02, 0.03, 0.02 }); love.graphics.polygon("fill", lx * 1.5 - 1, sky + 3, lx * 1.5 + 1, sky + 3, lx * 1.5, sky + 5)   -- nariz
+    C(shade); L(1); for k = -2, 2 do love.graphics.line(lx * 1.5 + k * 1.7, sky + 6, lx * 1.5 + k * 1.7, sky + 9.5) end
+    love.graphics.pop()
+  end
+
+  L(1)
+  if (enemy.hitFlash or 0) > 0 then
+    love.graphics.setColor(1, 1, 1, 0.55)
+    love.graphics.circle("fill", 0, -16, 17)
+  end
+end
+
 local function drawEnemy(enemy)
   if enemy.stunTimer and enemy.stunTimer > 0 then
     -- Aura dorada suave de aturdimiento (sin íconos ni texto)
@@ -2940,6 +3379,14 @@ local function drawEnemy(enemy)
   love.graphics.ellipse("fill", 0, -1, 16 * pulse, 6 * pulse)
   love.graphics.setColor(p.aura[1], p.aura[2], p.aura[3], 0.22)
   love.graphics.ellipse("fill", 0, -1, 22 * pulse, 8 * pulse)
+
+  -- Monstruos tenebrosos con forma propia (larva, araña, espectro, ojo, fauces, osario)
+  if enemy.shape and enemy.shape ~= "beast" then
+    drawCreepyMonster(enemy, t)
+    love.graphics.pop()
+    drawMiniHpBar(enemy)
+    return
+  end
 
   -- Sprite pixel-art animado de la estirpe (si existe); si no, respaldo por formas
   if game.enemySprites and enemy.variant and game.enemySprites[enemy.variant] then
@@ -3055,6 +3502,7 @@ local function drawEnemy(enemy)
   end
 
   love.graphics.pop() -- fin de drawEnemy
+  if not enemy.isBoss then drawMiniHpBar(enemy) end
 end
 
 local function drawGround()
