@@ -4845,7 +4845,7 @@ local function toggleEquip(key)
       table.remove(eq, idx); p.abilityCD = { 0, 0, 0 }; Audio.playSfx("uiClick"); return
     end
   end
-  if #eq >= 3 then Audio.playSfx("uiClick", 0.3); return end   -- ya hay 3
+  if #eq >= 3 then table.remove(eq, 1) end   -- lleno: intercambia (saca la más antigua y mete la nueva)
   table.insert(eq, key)
   p.abilityCD = { 0, 0, 0 }
   Audio.playSfx("uiClick")
@@ -5007,7 +5007,7 @@ local function drawAbilitiesScreen()
   local eqCount = (p and p.equipped) and #p.equipped or 0
   love.graphics.setFont(game.fonts.small)
   love.graphics.setColor(0.78, 0.86, 0.82)
-  love.graphics.printf("Toca una cara para equipar  ·  " .. eqCount .. "/3 activas", px, py + 50, pw, "center")
+  love.graphics.printf("Toca para equipar o quitar  ·  " .. eqCount .. "/3 activas", px, py + 50, pw, "center")
 
   for i = 1, #ABILITY_DEFS do
     local def = ABILITY_DEFS[i]
