@@ -574,6 +574,10 @@ local VENEZUELAN_BOSSES = {
   },
 }
 
+-- Mapa id->datos del jefe, para saber qué jefe te derrotó realmente
+local BOSS_DATA_BY_ID = {}
+for _, b in ipairs(VENEZUELAN_BOSSES) do BOSS_DATA_BY_ID[b.id] = b end
+
 local function spawnBoss()
   local edge = love.math.random(1, 4)
   local x = edge == 1 and 0 or (edge == 2 and game.worldWidth or love.math.random() * game.worldWidth)
@@ -734,7 +738,6 @@ local function startWave(waveNumber)
     local bossTier = math.floor(game.wave / 5)
     local bossIndex = ((bossTier - 1) % #VENEZUELAN_BOSSES) + 1
     game.currentBossData = VENEZUELAN_BOSSES[bossIndex]
-    game.lastBossData = VENEZUELAN_BOSSES[bossIndex] -- se conserva para el Game Over
     game.enemiesTotal = 1 + math.min(8, 2 + bossTier) -- 1 Boss + más esbirros (ULTRA)
     game.spawnInterval = 1.5
     game.maxEnemies = 7
@@ -759,14 +762,24 @@ local function selectUpgrade(index)
   if option then
     Audio.playSfx("upgrade")
     if option.isBossSkill then
+      -- Elegir la habilidad del jefe: aplica su perk pasivo Y desbloquea/equipa su botón activo
       if option.apply then option.apply(game.player, game) end
-      game.defeatedBossReward = nil
+      local aKey = ABILITY_KEY_BY_BOSS[option.bossId]
+      if aKey and game.player.unlocked and not game.player.unlocked[aKey] then
+        game.player.unlocked[aKey] = true
+        if game.player.equipped and #game.player.equipped < 3 then
+          table.insert(game.player.equipped, aKey)
+        end
+      end
     else
       local nextLvl = (game.playerUpgrades[option.id] or 0) + 1
       game.playerUpgrades[option.id] = nextLvl
       if option.apply then option.apply(game.player, game, nextLvl) end
     end
   end
+  -- La habilidad del jefe se ofrece UNA sola vez: elijas lo que elijas, ya no reaparece.
+  -- Si no la elegiste, no se desbloquea.
+  game.defeatedBossReward = nil
   startWave(game.wave + 1)
   game.state = "playing"
 end
@@ -1092,7 +1105,7 @@ end
 
 -- Aplica MIEDO al jugador (por disparo o por contacto). Respeta resistencia,
 -- el revivir del Cirio de las Ánimas y provoca el Game Over al llegar a 100.
-local function damagePlayerFear(amount)
+local function damagePlayerFear(amount, source)
   local player = game.player
   if not player then return end
   local pSkills = player.bossSkills or {}
@@ -1110,6 +1123,15 @@ local function damagePlayerFear(amount)
         e.hitFlash = 0.3
       end
     else
+      -- Registra quién te derrotó: el jefe de la fuente, o un jefe aún vivo en pantalla.
+      -- Si no hay jefe involucrado (p. ej. oleada normal), no se nombra ninguno.
+      local killer = (source and source.isBoss) and source or nil
+      if not killer then
+        for _, e in ipairs(game.enemies) do
+          if e.isBoss then killer = e; break end
+        end
+      end
+      game.lastBossData = (killer and BOSS_DATA_BY_ID[killer.bossId]) or nil
       game.state = "gameover"
     end
   end
@@ -1250,7 +1272,7 @@ local function updateMonster(enemy, dt)
     if enemy.touchCD <= 0 then
       local pl, pt, pw, ph = playerBoundsAt(player.x, player.y)
       if overlapsCircleRect(enemy.x, enemy.y - (enemy.height or 24) * 0.4, (enemy.width or 20) * 0.55, pl, pt, pw, ph) then
-        damagePlayerFear(dmg or enemy.touchDmg or 8)
+        damagePlayerFear(dmg or enemy.touchDmg or 8, enemy)
         enemy.touchCD = cd or 1.0
         enemy.hitFlash = math.max(enemy.hitFlash or 0, 0.1)
         return true
@@ -1369,7 +1391,7 @@ local function updateMonster(enemy, dt)
           color = (enemy.palette and enemy.palette.glow) or { 0.5, 1, 0.5 },
           radius = 12, maxRadius = 95, life = 0.5,
         })
-        if dist < 80 then damagePlayerFear(enemy.touchDmg or 8); enemy.touchCD = 1.2 end
+        if dist < 80 then damagePlayerFear(enemy.touchDmg or 8, enemy); enemy.touchCD = 1.2 end
       end
     else -- slam recovery
       enemy.stateTimer = enemy.stateTimer - dt
@@ -1946,7 +1968,7 @@ local function updateGame(dt)
         game.player.y = clamp(game.player.y + math.sin(angle) * 115, 50, game.worldHeight - 30)
         table.insert(game.bossEffects, { kind = "duende_poof", x = game.player.x, y = game.player.y, life = 0.6 })
       else
-        damagePlayerFear(20)
+        damagePlayerFear(20, shot)
       end
       table.remove(game.fearShots, index)
     elseif shot.x < 0 or shot.x > game.worldWidth or shot.y < 0 or shot.y > game.worldHeight then
@@ -2038,17 +2060,9 @@ local function updateGame(dt)
       Audio.playSfx("enemyDeath", defeated.isBoss and 1.0 or 0.7)
       if defeated.isBoss then
         game.fear = math.max(0, game.fear - 35)
+        -- Marca su recompensa: la habilidad se OFRECE en la pantalla de mejora y
+        -- solo se desbloquea si el jugador la elige (ver selectUpgrade). No es automática.
         game.defeatedBossReward = defeated.bossId
-        -- Desbloquear la habilidad activa de ese jefe
-        local aKey = ABILITY_KEY_BY_BOSS[defeated.bossId]
-        if aKey and game.player.unlocked and not game.player.unlocked[aKey] then
-          game.player.unlocked[aKey] = true
-          -- Equiparla automáticamente si queda algún slot libre (máximo 3)
-          if game.player.equipped and #game.player.equipped < 3 then
-            table.insert(game.player.equipped, aKey)
-          end
-          addFloatingText("¡HABILIDAD DESBLOQUEADA!", game.player.x, game.player.y - 60, { 0.95, 0.9, 0.4 })
-        end
       end
       -- Soltar piedras en el suelo
       if love.math.random() < 0.45 or (game.player.stoneDropBonus and love.math.random() < 0.9) then
