@@ -838,6 +838,7 @@ local function resetGame()
   game.playerUpgrades = {}
   game.defeatedBossReward = nil
   game.lastBossData = nil
+  game.gameOverAt = nil        -- reinicia la entrada "se agacha" del niño del miedo
   game.touches = {}
   game.leftTouch = nil
   game.rightTouch = nil
@@ -2414,8 +2415,16 @@ local function drawFearShot(shot)
   love.graphics.circle("fill", x + eyeOffX - perpX + normX * 0.5, y + eyeOffY - perpY + normY * 0.5, 0.8)
 end
 
+local drawScaredBoy   -- (definido más abajo) niño del miedo agachado; se usa en la derrota
+
 local function drawPlayer(player)
   local x, y = player.x, player.y
+  -- En la DERROTA, el personaje se agacha abrazando las rodillas y tiembla,
+  -- aquí mismo en el campo (la cámara le hace zoom en drawWorld).
+  if game.state == "gameover" then
+    drawScaredBoy(x, y, 0.40)
+    return
+  end
   local s = player.scale or 0.72
   love.graphics.push()
   love.graphics.translate(x, y)
@@ -4060,10 +4069,23 @@ end
 
 local function drawWorld()
   game.cameraX, game.cameraY = cameraOffset()
-  local shakeX = (game.screenShake or 0) > 0 and ((love.math.random() - 0.5) * 16 * game.screenShake) or 0
-  local shakeY = (game.screenShake or 0) > 0 and ((love.math.random() - 0.5) * 16 * game.screenShake) or 0
+  local isOver = game.state == "gameover"
+  local shakeX = (not isOver) and (game.screenShake or 0) > 0 and ((love.math.random() - 0.5) * 16 * game.screenShake) or 0
+  local shakeY = (not isOver) and (game.screenShake or 0) > 0 and ((love.math.random() - 0.5) * 16 * game.screenShake) or 0
 
   love.graphics.push()
+  -- DERROTA: todo congelado, la cámara hace zoom lento hacia el personaje.
+  if isOver and game.player then
+    local since = love.timer.getTime() - (game.gameOverAt or love.timer.getTime())
+    local zt = clamp((since - 0.1) / 1.15, 0, 1)
+    zt = 1 - (1 - zt) * (1 - zt)                       -- easeOut
+    local z = 1 + 1.7 * zt                             -- 1.0 -> ~2.7 (zoom al personaje)
+    local fx = game.player.x - game.cameraX            -- foco: jugador en pantalla
+    local fy = game.player.y - game.cameraY
+    love.graphics.translate(fx, fy)
+    love.graphics.scale(z, z)
+    love.graphics.translate(-fx, -fy)
+  end
   love.graphics.translate(-game.cameraX + shakeX, -game.cameraY + shakeY)
   drawGround()
 
@@ -5762,81 +5784,214 @@ local function drawMenu()
 
 end
 
+-- El niño del MIEDO: derrotado, se agacha ABRAZANDO LAS RODILLAS, con la cabeza
+-- hundida sobre ellas, temblando de terror. Usa la ropa real del sprite del jugador.
+-- (footX, footY) es el punto donde quedan los pies (posición del jugador).
+-- Se usa dentro del mundo (la cámara le hace zoom en la derrota).
+function drawScaredBoy(footX, footY, scale)
+  local t = love.timer.getTime()
+  -- Progreso de "agacharse": arranca 0.35s tras la derrota y tarda ~0.6s.
+  local since = t - (game.gameOverAt or t)
+  local ap = clamp((since - 0.35) / 0.6, 0, 1)
+  ap = 1 - (1 - ap) * (1 - ap)           -- easeOut: se asienta suave
+  -- Temblor en píxeles de mundo (visible aún con el zoom). Arranca al agacharse.
+  local shX = (math.sin(t * 47) * 1.5 + math.sin(t * 71) * 0.7) * ap
+  local shY = math.sin(t * 58) * 0.9 * ap
+  local armSh = math.sin(t * 63) * 1.3 * ap   -- los brazos tiemblan un poco distinto
+  -- "Se agacha": empieza estirado (de pie) y se pliega hacia la cuclilla.
+  -- Con los pies fijos, al reducir la altura la cabeza baja -> lee como agacharse.
+  local sx = scale * (0.84 + 0.16 * ap)
+  local sy = scale * (1.30 - 0.30 * ap)
+
+  -- Paleta tomada del sprite real del jugador (assets/player/boy_front.png):
+  -- camisa blanca sin mangas, brazos desnudos, banda marrón cruzada, jeans azules.
+  local outline = { 0.10, 0.09, 0.11 }
+  local hairDk  = { 0.22, 0.13, 0.06 }
+  local hair    = { 0.40, 0.26, 0.13 }
+  local hairHi  = { 0.55, 0.38, 0.20 }
+  local skin    = { 0.88, 0.69, 0.50 }
+  local skinDk  = { 0.74, 0.50, 0.36 }
+  local shirt   = { 0.90, 0.90, 0.94 }
+  local shirtSh = { 0.74, 0.78, 0.82 }
+  local strap   = { 0.42, 0.28, 0.15 }
+  local pants   = { 0.32, 0.40, 0.58 }
+  local pantsDk = { 0.20, 0.28, 0.42 }
+  local shoe    = { 0.40, 0.27, 0.13 }
+  local shoeHi  = { 0.54, 0.37, 0.19 }
+
+  love.graphics.push()
+  love.graphics.translate(footX + shX, footY + shY)
+  love.graphics.scale(sx, sy)
+  love.graphics.translate(0, -60)        -- los pies (y local +60) quedan en footY
+  love.graphics.setLineJoin("bevel")
+
+  -- Sombra de contacto (se afianza al asentarse)
+  love.graphics.setColor(0, 0, 0, 0.38 * ap)
+  love.graphics.ellipse("fill", 0, 62, 52, 11)
+
+  -- ===== Torso acurrucado (camisa blanca), detrás de las rodillas =====
+  love.graphics.setColor(outline)
+  love.graphics.ellipse("fill", 0, 8, 26, 28)
+  love.graphics.setColor(shirt)
+  love.graphics.ellipse("fill", 0, 8, 23, 25)
+  love.graphics.setColor(shirtSh)
+  love.graphics.ellipse("fill", 9, 12, 12, 19)      -- sombra del costado
+  -- Banda marrón cruzada (la correa del morral) sobre la espalda encorvada
+  love.graphics.setLineWidth(5)
+  love.graphics.setColor(strap)
+  love.graphics.line(-15, -4, 13, 20)
+  love.graphics.setLineWidth(1)
+
+  -- ===== Cabeza agachada apoyada en las rodillas (sobre todo cabello) =====
+  love.graphics.setColor(outline)
+  love.graphics.circle("fill", 0, -12, 15)
+  love.graphics.setColor(hairDk)
+  love.graphics.circle("fill", 0, -12, 13.5)
+  love.graphics.setColor(hair)
+  love.graphics.circle("fill", 0, -13.5, 12)
+  love.graphics.setColor(hairHi)
+  love.graphics.ellipse("fill", -4, -19, 6, 3)
+  love.graphics.ellipse("fill", 5, -18, 4.5, 2.4)
+  -- Orejas asomando a los lados
+  love.graphics.setColor(skin)
+  love.graphics.circle("fill", -13, -11, 2.8)
+  love.graphics.circle("fill", 13, -11, 2.8)
+  love.graphics.setColor(skinDk)
+  love.graphics.circle("fill", -13, -10.5, 1.3)
+  love.graphics.circle("fill", 13, -10.5, 1.3)
+  -- Mechones en la nuca
+  love.graphics.setColor(hairDk)
+  love.graphics.polygon("fill", -12, -3, -7, -8, -4, -2)
+  love.graphics.polygon("fill", 12, -3, 7, -8, 4, -2)
+
+  -- ===== Rodillas levantadas al frente, espinillas y zapatos (jeans azules) =====
+  -- Espinillas hacia los pies
+  love.graphics.setColor(outline)
+  love.graphics.rectangle("fill", -23, 26, 16, 30, 5, 5)
+  love.graphics.rectangle("fill", 7, 26, 16, 30, 5, 5)
+  love.graphics.setColor(pantsDk)
+  love.graphics.rectangle("fill", -21, 26, 12, 28, 4, 4)
+  love.graphics.rectangle("fill", 9, 26, 12, 28, 4, 4)
+  love.graphics.setColor(pants)
+  love.graphics.rectangle("fill", -20, 27, 6, 25, 3, 3)
+  love.graphics.rectangle("fill", 10, 27, 6, 25, 3, 3)
+  -- Zapatos marrones
+  love.graphics.setColor(outline)
+  love.graphics.ellipse("fill", -15, 56, 12, 7)
+  love.graphics.ellipse("fill", 15, 56, 12, 7)
+  love.graphics.setColor(shoe)
+  love.graphics.ellipse("fill", -15, 55, 10, 5.5)
+  love.graphics.ellipse("fill", 15, 55, 10, 5.5)
+  love.graphics.setColor(shoeHi)
+  love.graphics.ellipse("fill", -15, 53, 7, 2.6)
+  love.graphics.ellipse("fill", 15, 53, 7, 2.6)
+  -- Rodillas (encima de las espinillas)
+  love.graphics.setColor(outline)
+  love.graphics.ellipse("fill", -15, 16, 16, 16)
+  love.graphics.ellipse("fill", 15, 16, 16, 16)
+  love.graphics.setColor(pantsDk)
+  love.graphics.ellipse("fill", -15, 16, 14, 14)
+  love.graphics.ellipse("fill", 15, 16, 14, 14)
+  love.graphics.setColor(pants)
+  love.graphics.ellipse("fill", -15, 13, 11.5, 11)
+  love.graphics.ellipse("fill", 15, 13, 11.5, 11)
+  love.graphics.setColor(pants[1] + 0.10, pants[2] + 0.10, pants[3] + 0.10, 0.7)
+  love.graphics.ellipse("fill", -15, 9, 6, 5)
+  love.graphics.ellipse("fill", 15, 9, 6, 5)
+
+  -- ===== Brazos DESNUDOS abrazando las rodillas: hombro -> afuera de la rodilla
+  --       -> manos entrelazadas al frente de las espinillas =====
+  love.graphics.setLineWidth(8)
+  love.graphics.setColor(skinDk)
+  love.graphics.line(-17, -1 + armSh, -27, 14 + armSh, -2, 24 + armSh)
+  love.graphics.line(17, -1 - armSh, 27, 14 - armSh, 2, 24 - armSh)
+  love.graphics.setLineWidth(6.5)
+  love.graphics.setColor(skin)
+  love.graphics.line(-17, -1 + armSh, -27, 14 + armSh, -2, 24 + armSh)
+  love.graphics.line(17, -1 - armSh, 27, 14 - armSh, 2, 24 - armSh)
+  love.graphics.setLineWidth(1)
+  -- Manos entrelazadas al frente
+  love.graphics.setColor(skin)
+  love.graphics.circle("fill", -3, 24 + armSh * 0.4, 4.6)
+  love.graphics.circle("fill", 3, 24 - armSh * 0.4, 4.6)
+  love.graphics.setColor(skinDk)
+  love.graphics.circle("fill", 0, 24.5, 1.6)
+
+  love.graphics.setLineJoin("miter")
+  love.graphics.pop()
+end
+
+-- Segundos desde que empezó la cinemática de derrota.
+local function gameOverElapsed()
+  return love.timer.getTime() - (game.gameOverAt or love.timer.getTime())
+end
+
+-- El AVISO de derrota: aparece con desvanecido DESPUÉS del zoom al personaje.
+-- (El niño agachado y temblando es el personaje real en el campo; lo dibuja drawPlayer
+--  dentro del mundo, y drawWorld le hace zoom.)
 local function drawGameOver()
   local width, height = screenDims()
-  love.graphics.setColor(0, 0, 0, 0.74)
-  love.graphics.rectangle("fill", 0, 0, width, height)
-
   local bData = game.lastBossData
-  local artImg = bData and game.bossAssets and game.bossAssets[bData.assetKey]
   local bCol = (bData and bData.color) or { 0.95, 0.35, 0.38 }
 
+  -- Desvanecido de entrada del aviso (tras ~1.2s de zoom + agacharse + temblar)
+  local a = clamp((gameOverElapsed() - 1.2) / 0.6, 0, 1)
+  a = 1 - (1 - a) * (1 - a)                 -- easeOut
+  if a <= 0 then return end                 -- aún se ve solo la cinemática
+
+  -- Oscurece la escena suavemente al entrar el aviso
+  love.graphics.setColor(0, 0, 0, 0.58 * a)
+  love.graphics.rectangle("fill", 0, 0, width, height)
+
+  local rise = (1 - a) * 14                  -- el panel sube un poco al aparecer
   local panelW = 388
-  local panelH = artImg and 372 or 232
+  local panelH = 196
   local panelX = width / 2 - panelW / 2
-  local panelY = height / 2 - panelH / 2
+  local panelY = height / 2 - panelH / 2 + rise
 
   -- Panel con borde en el color del jefe
-  love.graphics.setColor(0.05, 0.07, 0.09, 0.97)
+  love.graphics.setColor(0.05, 0.07, 0.09, 0.97 * a)
   love.graphics.rectangle("fill", panelX, panelY, panelW, panelH, 12, 12)
-  love.graphics.setColor(bCol[1], bCol[2], bCol[3], 0.55)
+  love.graphics.setColor(bCol[1], bCol[2], bCol[3], 0.55 * a)
   love.graphics.setLineWidth(2)
   love.graphics.rectangle("line", panelX, panelY, panelW, panelH, 12, 12)
   love.graphics.setLineWidth(1)
 
-  local cursorY = panelY + 22
-
-  -- Ilustracion del jefe que te derroto
-  if artImg then
-    local artW = 224
-    local artH = artW * (artImg:getHeight() / artImg:getWidth())
-    local artX = width / 2 - artW / 2
-    love.graphics.setBlendMode("add")
-    love.graphics.setColor(bCol[1], bCol[2], bCol[3], 0.15)
-    love.graphics.rectangle("fill", artX - 12, cursorY - 12, artW + 24, artH + 24, 12, 12)
-    love.graphics.setBlendMode("alpha")
-    love.graphics.setColor(1, 1, 1, 1)
-    love.graphics.draw(artImg, artX, cursorY, 0, artW / artImg:getWidth(), artH / artImg:getHeight())
-    love.graphics.setLineWidth(2)
-    love.graphics.setColor(bCol[1], bCol[2], bCol[3], 0.9)
-    love.graphics.rectangle("line", artX - 4, cursorY - 4, artW + 8, artH + 8, 8, 8)
-    love.graphics.setLineWidth(1)
-    cursorY = cursorY + artH + 18
-  end
+  local cursorY = panelY + 24
 
   -- Titulo
   love.graphics.setFont(game.fonts.title)
-  love.graphics.setColor(0.98, 0.42, 0.42)
+  love.graphics.setColor(0.98, 0.42, 0.42, a)
   love.graphics.printf("FIN DE LA PARTIDA", panelX, cursorY, panelW, "center")
-  cursorY = cursorY + 38
+  cursorY = cursorY + 40
 
   -- Causa de la derrota
   love.graphics.setFont(game.fonts.body)
-  love.graphics.setColor(0.82, 0.86, 0.86)
+  love.graphics.setColor(0.82, 0.86, 0.86, a)
   if bData then
     love.graphics.printf("Sucumbiste ante " .. bData.name, panelX + 12, cursorY, panelW - 24, "center")
   else
     love.graphics.printf("El miedo te venció.", panelX, cursorY, panelW, "center")
   end
-  cursorY = cursorY + 28
+  cursorY = cursorY + 30
 
   -- Estadisticas de la partida
   local secs = math.floor(game.elapsed or 0)
   local tStr = string.format("%02d:%02d", math.floor(secs / 60), secs % 60)
   love.graphics.setFont(game.fonts.small)
-  love.graphics.setColor(0.70, 0.80, 0.80)
+  love.graphics.setColor(0.70, 0.80, 0.80, a)
   love.graphics.printf("Oleada " .. (game.wave or 1) .. "    ·    Tiempo " .. tStr, panelX, cursorY, panelW, "center")
-  cursorY = cursorY + 30
+  cursorY = cursorY + 32
 
   -- Boton de reinicio
   local btnW, btnH = 240, 46
   local btnX = width / 2 - btnW / 2
-  love.graphics.setColor(0.2, 0.43, 0.28)
+  love.graphics.setColor(0.2, 0.43, 0.28, a)
   love.graphics.rectangle("fill", btnX, cursorY, btnW, btnH, 8, 8)
-  love.graphics.setColor(0.48, 0.89, 0.60, 0.7)
+  love.graphics.setColor(0.48, 0.89, 0.60, 0.7 * a)
   love.graphics.rectangle("line", btnX, cursorY, btnW, btnH, 8, 8)
   love.graphics.setFont(game.fonts.button)
-  love.graphics.setColor(0.96, 0.97, 0.95)
+  love.graphics.setColor(0.96, 0.97, 0.95, a)
   love.graphics.printf("Volver a jugar  [R]", btnX, cursorY + 14, btnW, "center")
 end
 
@@ -6433,6 +6588,7 @@ function love.update(dt)
   if game.state == "gameover" then
     if not game._overPlayed then
       game._overPlayed = true
+      game.gameOverAt = love.timer.getTime()   -- inicia la cinemática de derrota
       Audio.playSfx("gameOver", 0.9)
     end
   else
@@ -6458,7 +6614,7 @@ function love.draw()
   else
     drawWorld()
     drawNightVignette()
-    drawHud()
+    if game.state ~= "gameover" then drawHud() end   -- HUD oculto en la cinemática de derrota
     if game.state == "playing" then
       local pbx, pby, pbw, pbh = pauseBtnRect()
       love.graphics.setColor(0.06, 0.10, 0.09, 0.82)
@@ -6497,7 +6653,7 @@ function love.keypressed(key)
   if game.state == "menu" and (key == "return" or key == "space") then
     startIntro()
   elseif game.state == "gameover" and (key == "r" or key == "return") then
-    resetGame()
+    if gameOverElapsed() > 1.35 then resetGame() end
   elseif game.state == "upgrade" then
     if key == "1" or key == "kp1" then
       selectUpgrade(1)
@@ -6533,7 +6689,7 @@ function love.mousepressed(x, y, button)
     handleOverlayPress(x, y)
     return
   elseif game.state == "gameover" and button == 1 then
-    resetGame()
+    if gameOverElapsed() > 1.35 then resetGame() end
     return
   elseif game.state == "upgrade" and button == 1 then
     for i = 1, 3 do
@@ -6611,7 +6767,7 @@ function love.touchpressed(id, x, y)
     handleOverlayPress(screenX, screenY)
     return
   elseif game.state == "gameover" then
-    resetGame()
+    if gameOverElapsed() > 1.35 then resetGame() end
     return
   elseif game.state == "upgrade" then
     for i = 1, 3 do
