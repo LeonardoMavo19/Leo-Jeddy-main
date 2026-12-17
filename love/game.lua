@@ -6344,9 +6344,64 @@ function love.load()
   end
 end
 
+-- Intro cinematográfica (video) que se reproduce antes de empezar a jugar.
+-- El niño se acuesta, sueña, y a través de sus sueños batalla con las leyendas.
+local function startIntro()
+  if game.introVideo == nil then
+    local ok, v = pcall(love.graphics.newVideo, "assets/intro.ogv")
+    game.introVideo = (ok and v) or false
+  end
+  if not game.introVideo then
+    resetGame()                      -- sin video disponible: arranca directo
+    return
+  end
+  local v = game.introVideo
+  pcall(function() v:rewind() end)
+  v:play()
+  game.introStarted = love.timer.getTime()
+  game.state = "intro"
+  Audio.setScene("menu")             -- mantiene el ambiente del menú bajo la intro
+end
+
+local function finishIntro()
+  if game.introVideo then pcall(function() game.introVideo:pause() end) end
+  resetGame()
+end
+
+local function introSkip()
+  if (love.timer.getTime() - (game.introStarted or 0)) > 0.4 then finishIntro() end
+end
+
+local function drawIntroVideo()
+  local w, h = screenDims()
+  love.graphics.setColor(0, 0, 0, 1)
+  love.graphics.rectangle("fill", 0, 0, w, h)
+  local v = game.introVideo
+  if v then
+    local vw, vh = v:getWidth(), v:getHeight()
+    local s = math.max(w / vw, h / vh)              -- cubrir toda la pantalla
+    love.graphics.setColor(1, 1, 1, 1)
+    love.graphics.draw(v, (w - vw * s) / 2, (h - vh * s) / 2, 0, s, s)
+  end
+  love.graphics.setColor(0.9, 0.95, 1.0, 0.4 + 0.15 * math.sin(love.timer.getTime() * 3))
+  love.graphics.setFont(game.fonts.small)
+  love.graphics.printf("Toca para saltar", 0, h - 42, w, "center")
+end
+
 function love.update(dt)
   updateScale()
   game.uiCooldown = math.max(0, (game.uiCooldown or 0) - dt)   -- anti-rebote entre overlays
+  if game.state == "intro" then
+    local v = game.introVideo
+    local elapsed = love.timer.getTime() - (game.introStarted or 0)
+    local pos = (v and v.tell) and v:tell() or 0        -- posición de reproducción (s)
+    -- termina al llegar casi al final, o por tope de seguridad (no por isPlaying,
+    -- que puede dar un falso 'false' momentáneo durante la decodificación)
+    if (not v) or (elapsed > 1.0 and pos >= 11.0) or elapsed > 11.8 then
+      finishIntro()
+    end
+    return
+  end
   if game.state == "playing" then
     updateGame(dt)
   else
@@ -6379,7 +6434,9 @@ function love.draw()
   updateScale()
   love.graphics.push()
   love.graphics.scale(game.scale or 1)
-  if game.state == "menu" then
+  if game.state == "intro" then
+    drawIntroVideo()
+  elseif game.state == "menu" then
     drawMenu()
   elseif game.state == "settings" and game.settingsReturn == "menu" then
     drawMenu()
@@ -6413,6 +6470,7 @@ function love.draw()
 end
 
 function love.keypressed(key)
+  if game.state == "intro" then introSkip(); return end
   if key == "f2" then                        -- vista previa de la interfaz móvil en PC
     game.isMobile = not game.isMobile
     return
@@ -6423,7 +6481,7 @@ function love.keypressed(key)
     return
   end
   if game.state == "menu" and (key == "return" or key == "space") then
-    resetGame()
+    startIntro()
   elseif game.state == "gameover" and (key == "r" or key == "return") then
     resetGame()
   elseif game.state == "upgrade" then
@@ -6444,6 +6502,7 @@ function love.keypressed(key)
 end
 
 function love.mousepressed(x, y, button)
+  if game.state == "intro" then introSkip(); return end
   if game.realMobile then return end        -- en móvil real mandan los eventos táctiles
   if button ~= 1 and button ~= 2 then return end
   x, y = toVirtual(x, y)
@@ -6453,7 +6512,7 @@ function love.mousepressed(x, y, button)
     if isInsideRect(x, y, gx, gy, gw, gh) then openSettings("menu"); return end
     local btnX, btnY, btnW, btnH = menuPlayButtonRect()
     if isInsideRect(x, y, btnX, btnY, btnW, btnH) then
-      resetGame()
+      startIntro()
     end
     return
   elseif (game.state == "paused" or game.state == "settings" or game.state == "abilities") and button == 1 then
@@ -6523,6 +6582,7 @@ function love.mousereleased(_, _, button)
 end
 
 function love.touchpressed(id, x, y)
+  if game.state == "intro" then introSkip(); return end
   local screenX, screenY = toVirtual(x, y)
   local width, height = screenDims()
   if game.state == "menu" then
@@ -6530,7 +6590,7 @@ function love.touchpressed(id, x, y)
     if isInsideRect(screenX, screenY, gx, gy, gw, gh) then openSettings("menu"); return end
     local btnX, btnY, btnW, btnH = menuPlayButtonRect()
     if isInsideRect(screenX, screenY, btnX, btnY, btnW, btnH) then
-      resetGame()
+      startIntro()
     end
     return
   elseif game.state == "paused" or game.state == "settings" or game.state == "abilities" then
