@@ -96,6 +96,20 @@ local ABILITY_BY_KEY, ABILITY_KEY_BY_BOSS = {}, {}
 for _, d in ipairs(ABILITY_DEFS) do ABILITY_BY_KEY[d.key] = d; ABILITY_KEY_BY_BOSS[d.bossId] = d.key end
 local STARTER_ABILITIES = { "silbon", "llorona", "animas" }   -- desbloqueadas y equipadas al empezar
 
+-- =============================================================================
+-- NIVELES DE DIFICULTAD (en criollo): Papaya (fácil), Majomeno (medio), Arrecho (difícil)
+-- Cada uno ajusta cantidad/velocidad/daño de enemigos y vida de los jefes.
+-- =============================================================================
+local DIFFICULTIES = {
+  { key = "papaya",   name = "Papaya",   sub = "Suave",   desc = "Pa' pasar el rato. Los espantos vienen flojitos.",   enemyMul = 0.70, speedMul = 0.86, dmgMul = 0.68, bossHpMul = 0.78, spawnMul = 1.30, color = { 0.55, 0.90, 0.45 } },
+  { key = "majomeno", name = "Majomeno", sub = "Normal",  desc = "Ni muy muy ni tan tan. Lo normalito.",                enemyMul = 1.00, speedMul = 1.00, dmgMul = 1.00, bossHpMul = 1.00, spawnMul = 1.00, color = { 0.96, 0.82, 0.35 } },
+  { key = "arrecho",  name = "Arrecho",  sub = "Candela", desc = "Pa' los guapos. Candela pura, te van a dar duro.",    enemyMul = 1.38, speedMul = 1.16, dmgMul = 1.40, bossHpMul = 1.32, spawnMul = 0.78, color = { 1.00, 0.38, 0.32 } },
+}
+local DIFF_BY_KEY = {}
+for _, d in ipairs(DIFFICULTIES) do DIFF_BY_KEY[d.key] = d end
+-- curDiff() se define más abajo (tras declarar `game`), para leer game.difficulty.
+local curDiff
+
 local UPGRADE_CATALOG = {
   {
     id = "morral_ampliado",
@@ -322,7 +336,11 @@ local game = {
   aimInput = { x = 0, y = 0 },
   maxEnemies = 4,
   spawnInterval = 3.0,
+  difficulty = "majomeno",     -- Papaya / Majomeno / Arrecho
 }
+
+-- Nivel de dificultad activo (lee game.difficulty, declarado arriba como forward).
+function curDiff() return DIFF_BY_KEY[game.difficulty] or DIFFICULTIES[2] end
 
 local function length(x, y)
   return math.sqrt(x * x + y * y)
@@ -586,7 +604,7 @@ local function spawnBoss()
   local bossIndex = ((bossTier - 1) % #VENEZUELAN_BOSSES) + 1
   local loop = math.floor((bossTier - 1) / #VENEZUELAN_BOSSES)
   local data = VENEZUELAN_BOSSES[bossIndex]
-  local bHp = math.floor((data.baseHp + loop * 30) * 1.6)   -- jefes ultradifíciles (+60% vida)
+  local bHp = math.floor((data.baseHp + loop * 30) * 1.6 * curDiff().bossHpMul)   -- vida según dificultad
 
   table.insert(game.enemies, {
     isBoss = true,
@@ -602,7 +620,7 @@ local function spawnBoss()
     width = 36,
     height = 46,
     scale = data.scale,
-    speed = data.speed * 1.18,   -- ULTRA: jefes más rápidos
+    speed = data.speed * 1.18 * curDiff().speedMul,   -- más rápido según dificultad
     hp = bHp,
     maxHp = bHp,
     shootTimer = 1.0,
@@ -708,7 +726,7 @@ local function spawnEnemy()
     width = 26 * ty.scale,
     height = 34 * ty.scale,
     scale = ty.scale * (0.92 + love.math.random() * 0.16),
-    speed = baseSpeed * (ty.speedMul or 1) * ULTRA_SPEED,
+    speed = baseSpeed * (ty.speedMul or 1) * ULTRA_SPEED * curDiff().speedMul,
     hp = hp,
     maxHp = hp,
     shape = ty.shape,
@@ -733,20 +751,22 @@ local function startWave(waveNumber)
   if game.player then
     game.player.animasReviveUsed = false
   end
+  local d = curDiff()
   local isBossWave = (game.wave % 5 == 0)
   if isBossWave then
     local bossTier = math.floor(game.wave / 5)
     local bossIndex = ((bossTier - 1) % #VENEZUELAN_BOSSES) + 1
     game.currentBossData = VENEZUELAN_BOSSES[bossIndex]
-    game.enemiesTotal = 1 + math.min(8, 2 + bossTier) -- 1 Boss + más esbirros (ULTRA)
-    game.spawnInterval = 1.5
-    game.maxEnemies = 7
+    local minions = math.max(1, math.ceil(math.min(8, 2 + bossTier) * d.enemyMul))
+    game.enemiesTotal = 1 + minions                            -- 1 Jefe + esbirros (según dificultad)
+    game.spawnInterval = 1.5 * d.spawnMul
+    game.maxEnemies = math.max(4, math.ceil(7 * d.enemyMul))
   else
     game.currentBossData = nil
-    -- ULTRADIFÍCIL: más enemigos, aparecen más rápido y más a la vez
-    game.enemiesTotal = 7 + (game.wave * 3)                    -- Oleada 1: 10, 2: 13, 3: 16...
-    game.spawnInterval = math.max(0.5, 2.3 - game.wave * 0.14)
-    game.maxEnemies = math.min(18, 6 + game.wave)
+    -- Más enemigos, más rápido y más a la vez (escalado por dificultad)
+    game.enemiesTotal = math.max(4, math.ceil((7 + game.wave * 3) * d.enemyMul))
+    game.spawnInterval = math.max(0.4, (2.3 - game.wave * 0.14) * d.spawnMul)
+    game.maxEnemies = math.min(22, math.max(4, math.ceil((6 + game.wave) * d.enemyMul)))
   end
   game.spawnTimer = 0.5
   if isBossWave then Audio.playBoss(game.currentBossData and game.currentBossData.id) else Audio.playSfx("waveStart", 0.6) end
@@ -1110,7 +1130,7 @@ local function damagePlayerFear(amount, source)
   local player = game.player
   if not player then return end
   local pSkills = player.bossSkills or {}
-  local dmg = math.floor(amount * (player.fearResistance or 1.0))
+  local dmg = math.floor(amount * (player.fearResistance or 1.0) * curDiff().dmgMul)
   game.fear = math.min(100, game.fear + dmg)
   if game.fear >= 100 then
     if pSkills["boss_animas"] and not player.animasReviveUsed then
@@ -4564,7 +4584,7 @@ local function drawHud()
       love.graphics.rectangle("fill", pX, pY, pSize, pSize, 4, 4)
       love.graphics.setFont(game.fonts.badge or game.fonts.small)
       love.graphics.setColor(1, 1, 1)
-      love.graphics.printf("JEFE", pX, pY + 14, pSize, "center")
+      love.graphics.printf("DURO", pX, pY + 14, pSize, "center")
     end
     love.graphics.setColor(bCol[1], bCol[2], bCol[3], 0.95)
     love.graphics.setLineWidth(1.5)
@@ -4634,7 +4654,7 @@ local function drawHud()
   love.graphics.circle("fill", gx + 2.5, gy - 1, 1.3)
   love.graphics.setFont(game.fonts.hud)
   love.graphics.setColor(0.92, 0.96, 0.96)
-  love.graphics.print("Miedo", barX + 34, 76)
+  love.graphics.print("Culillo", barX + 34, 76)
   love.graphics.printf((game.fear or 0) .. "%", barX, 76, barWidth - 12, "right")
   -- Riel y relleno
   love.graphics.setColor(1, 1, 1, 0.14)
@@ -4696,7 +4716,7 @@ local function drawHud()
   else
     love.graphics.setFont(game.fonts.badge or game.fonts.small)
     love.graphics.setColor(0.45, 0.85, 0.60, 0.85)
-    love.graphics.print("MORRAL LLENO", barX + 14, pouchY + 22)
+    love.graphics.print("MORRAL FULL", barX + 14, pouchY + 22)
   end
 
   -- 2.2 HABILIDADES DE JEFE ACTIVAS (Insignias doradas en el lateral)
@@ -4778,7 +4798,7 @@ local function drawHud()
 
   love.graphics.setFont(game.fonts.small)
   love.graphics.setColor(0.85, 0.92, 0.90)
-  love.graphics.print("Restan: " .. enemiesLeft .. " / " .. (game.enemiesTotal or 0), wvX + 10, wvY + 26)
+  love.graphics.print("Faltan: " .. enemiesLeft .. " / " .. (game.enemiesTotal or 0), wvX + 10, wvY + 26)
 
   -- Barra de progreso de la oleada
   local wvProg = clamp((game.enemiesDefeated or 0) / math.max(1, game.enemiesTotal or 1), 0, 1)
@@ -4837,7 +4857,7 @@ local function drawHud()
         love.graphics.polygon("fill", tagX + tagW - 20, tagY + 10, tagX + tagW - 16, tagY + 5, tagX + tagW - 12, tagY + 10, tagX + tagW - 16, tagY + 15)
         love.graphics.setFont(game.fonts.badge or game.fonts.small)
         love.graphics.setColor(0.04, 0.04, 0.06, alpha)
-        love.graphics.printf("JEFE", tagX, tagY + 4, tagW, "center")
+        love.graphics.printf("EL DURO", tagX, tagY + 4, tagW, "center")
 
         -- Subtitulo y lore bajo la ilustracion (el nombre ya va en el arte)
         love.graphics.setFont(game.fonts.button)
@@ -4902,7 +4922,7 @@ local function drawHud()
       love.graphics.printf("OLEADA " .. game.wave, 0, by2 + 9, width, "center")
       love.graphics.setFont(game.fonts.small)
       love.graphics.setColor(0.92, 0.96, 0.94, alpha)
-      love.graphics.printf("Elimina a todos los monstruos de la pesadilla", 0, by2 + 48, width, "center")
+      love.graphics.printf("Acaba con todos los espantos de la pesadilla", 0, by2 + 48, width, "center")
     end
   end
 
@@ -4920,7 +4940,7 @@ local function drawHud()
     love.graphics.setLineWidth(1)
     love.graphics.setFont(game.fonts.button)
     love.graphics.setColor(1.0, 0.55 + 0.3 * pulse, 0.55 + 0.3 * pulse)
-    love.graphics.printf("EL MIEDO TE CONSUME", wX, wY + 7, wW, "center")
+    love.graphics.printf("¡TE COME EL CULILLO!", wX, wY + 7, wW, "center")
   end
 
   drawMinimap()
@@ -4964,6 +4984,21 @@ local function menuPlayButtonRect()
   local btnX = math.floor(width / 2 - btnW / 2)
   local btnY = math.floor(height * 0.30)
   return btnX, btnY, btnW, btnH
+end
+
+-- Pantalla de dificultad: 3 tarjetas grandes apiladas verticalmente.
+local function difficultyButtonRect(i)
+  local width, height = screenDims()
+  local cw = math.min(480, width - 60)
+  local ch, gap = 78, 16
+  local cx = math.floor(width / 2 - cw / 2)
+  local startY = math.floor(height * 0.34)
+  return cx, startY + (i - 1) * (ch + gap), cw, ch
+end
+
+-- Botón "Pa'l menú" (volver) en la esquina de la pantalla de dificultad.
+local function difficultyBackRect()
+  return 24, 20, 128, 36
 end
 
 local function isInsideRect(px, py, rx, ry, rw, rh)
@@ -5138,8 +5173,8 @@ local function drawPauseMenu()
   love.graphics.rectangle("fill", 0, 0, width, height)
   love.graphics.setFont(game.fonts.hero or game.fonts.title)
   love.graphics.setColor(0.48, 0.95, 0.62)
-  love.graphics.printf("PAUSA", 0, math.floor(height / 2 - 140), width, "center")
-  local labels = { "Reanudar", "Habilidades", "Ajustes", "Menú principal" }
+  love.graphics.printf("ESPÉRATE", 0, math.floor(height / 2 - 140), width, "center")
+  local labels = { "Seguir dándole", "Poderes", "Ajustes", "Pa'l menú" }
   local mx, my = toVirtual(love.mouse.getPosition())
   for i = 1, 4 do
     local x, y, w, h = pauseButtonRect(i)
@@ -5221,7 +5256,7 @@ local function drawSettings()
   love.graphics.setColor(hover and 0.55 or 0.35, 0.80, 0.50, 0.8)
   love.graphics.rectangle("line", bx, by, bw, bh, 10, 10)
   love.graphics.setColor(0.92, 0.98, 0.94)
-  love.graphics.printf("Volver", bx, by + bh / 2 - 10, bw, "center")
+  love.graphics.printf("Pa' atrás", bx, by + bh / 2 - 10, bw, "center")
 end
 
 -- Pantalla para ver y elegir las habilidades de los jefes (caras minimalistas)
@@ -5236,13 +5271,13 @@ local function drawAbilitiesScreen()
   love.graphics.rectangle("line", px, py, pw, ph, 14, 14)
   love.graphics.setFont(game.fonts.title or game.fonts.button)
   love.graphics.setColor(0.48, 0.95, 0.62)
-  love.graphics.printf("HABILIDADES", px, py + 14, pw, "center")
+  love.graphics.printf("PODERES", px, py + 14, pw, "center")
 
   local p = game.player
   local eqCount = (p and p.equipped) and #p.equipped or 0
   love.graphics.setFont(game.fonts.small)
   love.graphics.setColor(0.78, 0.86, 0.82)
-  love.graphics.printf("Toca para equipar o quitar  ·  " .. eqCount .. "/3 activas", px, py + 50, pw, "center")
+  love.graphics.printf("Toca pa' ponerte o quitarte  ·  " .. eqCount .. "/3 activas", px, py + 50, pw, "center")
 
   for i = 1, #ABILITY_DEFS do
     local def = ABILITY_DEFS[i]
@@ -5300,7 +5335,7 @@ local function drawAbilitiesScreen()
   love.graphics.rectangle("line", bx, by, bw, bh, 10, 10)
   love.graphics.setFont(game.fonts.button)
   love.graphics.setColor(0.92, 0.98, 0.94)
-  love.graphics.printf("Volver", bx, by + bh / 2 - 10, bw, "center")
+  love.graphics.printf("Pa' atrás", bx, by + bh / 2 - 10, bw, "center")
 end
 
 -- Dibuja al niño sentado en la hierba contemplando la luna en el cielo
@@ -5708,7 +5743,7 @@ local function drawMenu()
   -- Título de la tarjeta con diamantes a los lados
   love.graphics.setFont(game.fonts.body or game.fonts.button)
   love.graphics.setColor(0.48, 0.95, 0.65)
-  love.graphics.printf("GUIA RAPIDA DE SUPERVIVENCIA", cardX, cardY + 10, cardW, "center")
+  love.graphics.printf("GUÍA PA' NO MORIR", cardX, cardY + 10, cardW, "center")
   local tcx = width / 2
   love.graphics.polygon("fill", tcx - 150, cardY + 19, tcx - 146, cardY + 15, tcx - 142, cardY + 19, tcx - 146, cardY + 23)
   love.graphics.polygon("fill", tcx + 142, cardY + 19, tcx + 146, cardY + 15, tcx + 150, cardY + 19, tcx + 146, cardY + 23)
@@ -5738,7 +5773,7 @@ local function drawMenu()
   love.graphics.rectangle("fill", rowX + 5, iy, 5, 5, 1, 1)       -- D
   love.graphics.print(game.isMobile and "[ Joystick izquierdo ]" or "[ W, A, S, D  /  Joy Izq ]", labelX, rows[1])
   love.graphics.setColor(0.88, 0.94, 0.92)
-  love.graphics.print("Mover al personaje", descX, rows[1])
+  love.graphics.print("Mover al carajito", descX, rows[1])
 
   -- Fila 2: Disparo (icono mira)
   rowBg(rows[2], false)
@@ -5749,7 +5784,7 @@ local function drawMenu()
   love.graphics.line(rowX - 9, iy, rowX + 9, iy)
   love.graphics.print(game.isMobile and "[ Joystick derecho ]" or "[ Clic y apuntar  /  Joy Der ]", labelX, rows[2])
   love.graphics.setColor(0.88, 0.94, 0.92)
-  love.graphics.print("Lanzar piedras a los monstruos", descX, rows[2])
+  love.graphics.print("Darle piedra a los espantos", descX, rows[2])
 
   -- Fila 3: Alerta (icono calavera)
   rowBg(rows[3], true)
@@ -5761,9 +5796,9 @@ local function drawMenu()
   love.graphics.circle("fill", rowX - 2, iy - 1, 1.7)
   love.graphics.circle("fill", rowX + 2, iy - 1, 1.7)
   love.graphics.setColor(1.0, 0.45, 0.45)
-  love.graphics.print("[ Alerta de Miedo ]", labelX, rows[3])
+  love.graphics.print("[ Pendiente del Culillo ]", labelX, rows[3])
   love.graphics.setColor(1.0, 0.78, 0.78)
-  love.graphics.print("No dejes que el miedo llegue al 100%", descX, rows[3])
+  love.graphics.print("No dejes que el culillo llegue a 100%", descX, rows[3])
 
   -- Botón de Ajustes (engranaje) en la esquina superior derecha del menú
   local gx, gy, gw, gh = menuGearRect()
@@ -5782,6 +5817,89 @@ local function drawMenu()
   end
   love.graphics.setLineWidth(1)
 
+end
+
+-- Pantalla de selección de dificultad: sale tras pulsar JUGAR AHORA y, al elegir,
+-- arranca la animación de intro y luego el juego.
+local function drawDifficulty()
+  local width, height = screenDims()
+  local t = game.menuTime or 0
+  local mx, my = toVirtual(love.mouse.getPosition())
+
+  -- Fondo nocturno degradado
+  for y = 0, height, 4 do
+    local factor = y / height
+    love.graphics.setColor(0.02 + factor * 0.02, 0.04 + factor * 0.04, 0.08 + factor * 0.012)
+    love.graphics.rectangle("fill", 0, y, width, 4)
+  end
+  -- Estrellas (reusa las del menú si existen)
+  if game.menuStars then
+    for _, star in ipairs(game.menuStars) do
+      local alpha = 0.20 + 0.55 * (0.5 + 0.5 * math.sin(t * star.speed + star.phase))
+      love.graphics.setColor(0.90, 0.95, 1.0, alpha)
+      love.graphics.circle("fill", star.x * width, star.y * height, star.size)
+    end
+  end
+
+  -- Título
+  love.graphics.setFont(game.fonts.hero or game.fonts.title)
+  local titleY = math.floor(height * 0.15)
+  love.graphics.setColor(0.01, 0.02, 0.04, 0.95)
+  love.graphics.printf("¿CÓMO LO QUIERES, PUES?", 2, titleY + 2, width, "center")
+  love.graphics.setColor(0.48, 0.95, 0.62)
+  love.graphics.printf("¿CÓMO LO QUIERES, PUES?", 0, titleY, width, "center")
+  love.graphics.setFont(game.fonts.badge or game.fonts.small)
+  love.graphics.setColor(0.80, 0.90, 0.86)
+  love.graphics.printf("Pícale a una vaina y arranca la pesadilla", 0, titleY + 40, width, "center")
+
+  -- Tarjetas de dificultad
+  for i, dd in ipairs(DIFFICULTIES) do
+    local bx, by, bw, bh = difficultyButtonRect(i)
+    local sel = (game.difficulty == dd.key)
+    local hov = (not game.realMobile) and isInsideRect(mx, my, bx, by, bw, bh)
+    local c = dd.color
+    local lit = sel or hov
+    -- Fondo + borde
+    love.graphics.setColor(c[1] * (sel and 0.26 or 0.13), c[2] * (sel and 0.26 or 0.13), c[3] * (sel and 0.26 or 0.13), 0.94)
+    love.graphics.rectangle("fill", bx, by, bw, bh, 12, 12)
+    love.graphics.setColor(c[1], c[2], c[3], lit and 1.0 or 0.45)
+    love.graphics.setLineWidth(sel and 3 or 2)
+    love.graphics.rectangle("line", bx, by, bw, bh, 12, 12)
+    love.graphics.setLineWidth(1)
+    -- Franja de color a la izquierda
+    love.graphics.setColor(c[1], c[2], c[3], lit and 0.95 or 0.6)
+    love.graphics.rectangle("fill", bx, by, 8, bh, 12, 12)
+    -- Nombre + subetiqueta
+    love.graphics.setFont(game.fonts.button or game.fonts.body)
+    love.graphics.setColor(c[1], c[2], c[3], 1.0)
+    love.graphics.print(dd.name, bx + 24, by + 12)
+    love.graphics.setFont(game.fonts.small)
+    love.graphics.setColor(0.86, 0.93, 0.90, 0.85)
+    love.graphics.print("(" .. dd.sub .. ")", bx + 24 + (game.fonts.button or game.fonts.body):getWidth(dd.name) + 10, by + 18)
+    -- Descripción criolla
+    love.graphics.setColor(0.82, 0.90, 0.86, 0.80)
+    love.graphics.printf(dd.desc, bx + 24, by + 44, bw - 110, "left")
+    -- Marca de seleccionada / número de atajo
+    love.graphics.setFont(game.fonts.small)
+    if sel then
+      love.graphics.setColor(c[1], c[2], c[3], 1.0)
+      love.graphics.printf("ELEGIDA", bx + bw - 108, by + bh / 2 - 8, 96, "right")
+    else
+      love.graphics.setColor(0.70, 0.82, 0.78, 0.6)
+      love.graphics.printf("[" .. i .. "]", bx + bw - 108, by + bh / 2 - 8, 96, "right")
+    end
+  end
+
+  -- Botón "Pa'l menú" (volver)
+  local qx, qy, qw, qh = difficultyBackRect()
+  local qhov = (not game.realMobile) and isInsideRect(mx, my, qx, qy, qw, qh)
+  love.graphics.setColor(0.06, 0.12, 0.10, 0.8)
+  love.graphics.rectangle("fill", qx, qy, qw, qh, 9, 9)
+  love.graphics.setColor(0.35, 0.70, 0.48, qhov and 0.95 or 0.55)
+  love.graphics.rectangle("line", qx, qy, qw, qh, 9, 9)
+  love.graphics.setFont(game.fonts.small)
+  love.graphics.setColor(0.86, 0.94, 0.90)
+  love.graphics.printf("< Pa'l menú", qx, qy + qh / 2 - 8, qw, "center")
 end
 
 -- El niño del MIEDO: derrotado, se agacha ABRAZANDO LAS RODILLAS, con la cabeza
@@ -5962,16 +6080,16 @@ local function drawGameOver()
   -- Titulo
   love.graphics.setFont(game.fonts.title)
   love.graphics.setColor(0.98, 0.42, 0.42, a)
-  love.graphics.printf("FIN DE LA PARTIDA", panelX, cursorY, panelW, "center")
+  love.graphics.printf("SE ACABÓ LA VAINA", panelX, cursorY, panelW, "center")
   cursorY = cursorY + 40
 
   -- Causa de la derrota
   love.graphics.setFont(game.fonts.body)
   love.graphics.setColor(0.82, 0.86, 0.86, a)
   if bData then
-    love.graphics.printf("Sucumbiste ante " .. bData.name, panelX + 12, cursorY, panelW - 24, "center")
+    love.graphics.printf("Te agarró " .. bData.name, panelX + 12, cursorY, panelW - 24, "center")
   else
-    love.graphics.printf("El miedo te venció.", panelX, cursorY, panelW, "center")
+    love.graphics.printf("Te ganó el culillo.", panelX, cursorY, panelW, "center")
   end
   cursorY = cursorY + 30
 
@@ -5980,7 +6098,7 @@ local function drawGameOver()
   local tStr = string.format("%02d:%02d", math.floor(secs / 60), secs % 60)
   love.graphics.setFont(game.fonts.small)
   love.graphics.setColor(0.70, 0.80, 0.80, a)
-  love.graphics.printf("Oleada " .. (game.wave or 1) .. "    ·    Tiempo " .. tStr, panelX, cursorY, panelW, "center")
+  love.graphics.printf("Oleada " .. (game.wave or 1) .. "   ·   " .. tStr .. "   ·   " .. curDiff().name, panelX, cursorY, panelW, "center")
   cursorY = cursorY + 32
 
   -- Boton de reinicio
@@ -5992,7 +6110,7 @@ local function drawGameOver()
   love.graphics.rectangle("line", btnX, cursorY, btnW, btnH, 8, 8)
   love.graphics.setFont(game.fonts.button)
   love.graphics.setColor(0.96, 0.97, 0.95, a)
-  love.graphics.printf("Volver a jugar  [R]", btnX, cursorY + 14, btnW, "center")
+  love.graphics.printf("Otra vez, pues  [R]", btnX, cursorY + 14, btnW, "center")
 end
 
 local function upgradeCardRect(index)
@@ -6230,14 +6348,14 @@ local function drawUpgradeMenu()
   love.graphics.setFont(game.fonts.hero or game.fonts.title)
   if wasBoss then
     love.graphics.setColor(0.02, 0.04, 0.06, 0.9)
-    love.graphics.printf("¡JEFE DE PESADILLA DERROTADO!", 0, headerY + 2, width, "center")
+    love.graphics.printf("¡ACABASTE CON EL DURO!", 0, headerY + 2, width, "center")
     love.graphics.setColor(1.0, 0.40, 0.45)
-    love.graphics.printf("¡JEFE DE PESADILLA DERROTADO!", 0, headerY, width, "center")
+    love.graphics.printf("¡ACABASTE CON EL DURO!", 0, headerY, width, "center")
   else
     love.graphics.setColor(0.02, 0.04, 0.06, 0.9)
-    love.graphics.printf("¡OLEADA " .. (game.wave or 1) .. " SUPERADA!", 0, headerY + 2, width, "center")
+    love.graphics.printf("¡OLEADA " .. (game.wave or 1) .. " RESUELTA!", 0, headerY + 2, width, "center")
     love.graphics.setColor(0.48, 0.95, 0.65)
-    love.graphics.printf("¡OLEADA " .. (game.wave or 1) .. " SUPERADA!", 0, headerY, width, "center")
+    love.graphics.printf("¡OLEADA " .. (game.wave or 1) .. " RESUELTA!", 0, headerY, width, "center")
   end
 
   -- Subtítulo con instrucciones
@@ -6378,7 +6496,7 @@ local function drawUpgradeMenu()
         love.graphics.setColor(catColor[1], catColor[2], catColor[3], 0.95)
         love.graphics.rectangle("fill", btnX, btnY, btnW, btnH, 8, 8)
         love.graphics.setColor(0.04, 0.08, 0.06)
-        love.graphics.printf("ELEGIR  [" .. i .. "]", btnX, btnY + 7, btnW, "center")
+        love.graphics.printf("AGARRA  [" .. i .. "]", btnX, btnY + 7, btnW, "center")
       else
         love.graphics.setColor(0.12, 0.26, 0.18, 0.9)
         love.graphics.rectangle("fill", btnX, btnY, btnW, btnH, 8, 8)
@@ -6393,7 +6511,7 @@ local function drawUpgradeMenu()
   -- Pie de página con atajos
   love.graphics.setFont(game.fonts.small)
   love.graphics.setColor(0.65, 0.78, 0.74, 0.85)
-  love.graphics.printf("Pulsa [1], [2] o [3] en el teclado o haz clic sobre la tarjeta elegida", 0, height - 36, width, "center")
+  love.graphics.printf("Pícale al [1], [2] o [3], o dale clic a la vaina que quieras", 0, height - 36, width, "center")
 end
 
 function love.load()
@@ -6541,6 +6659,21 @@ local function introSkip()
   if (love.timer.getTime() - (game.introStarted or 0)) > 0.4 then finishIntro() end
 end
 
+-- Abre la pantalla de dificultad (tras pulsar JUGAR AHORA).
+local function openDifficulty()
+  game.state = "difficulty"
+  game.uiCooldown = 0.15
+end
+
+-- Elige una dificultad y arranca la animación de intro.
+local function pickDifficulty(i)
+  local dd = DIFFICULTIES[i]
+  if not dd then return end
+  game.difficulty = dd.key
+  Audio.playSfx("uiClick")
+  startIntro()
+end
+
 local function drawIntroVideo()
   local w, h = screenDims()
   love.graphics.setColor(0, 0, 0, 1)
@@ -6554,7 +6687,7 @@ local function drawIntroVideo()
   end
   love.graphics.setColor(0.9, 0.95, 1.0, 0.4 + 0.15 * math.sin(love.timer.getTime() * 3))
   love.graphics.setFont(game.fonts.small)
-  love.graphics.printf("Toca para saltar", 0, h - 42, w, "center")
+  love.graphics.printf("Toca pa' saltar", 0, h - 42, w, "center")
 end
 
 function love.update(dt)
@@ -6608,6 +6741,8 @@ function love.draw()
     drawIntroVideo()
   elseif game.state == "menu" then
     drawMenu()
+  elseif game.state == "difficulty" then
+    drawDifficulty()
   elseif game.state == "settings" and game.settingsReturn == "menu" then
     drawMenu()
     drawSettings()
@@ -6651,7 +6786,15 @@ function love.keypressed(key)
     return
   end
   if game.state == "menu" and (key == "return" or key == "space") then
-    startIntro()
+    openDifficulty()
+  elseif game.state == "difficulty" then
+    if key == "1" or key == "kp1" then pickDifficulty(1)
+    elseif key == "2" or key == "kp2" then pickDifficulty(2)
+    elseif key == "3" or key == "kp3" then pickDifficulty(3)
+    elseif key == "return" or key == "space" then
+      -- Enter confirma la dificultad ya marcada
+      for i, dd in ipairs(DIFFICULTIES) do if dd.key == game.difficulty then pickDifficulty(i); break end end
+    end
   elseif game.state == "gameover" and (key == "r" or key == "return") then
     if gameOverElapsed() > 1.35 then resetGame() end
   elseif game.state == "upgrade" then
@@ -6666,6 +6809,7 @@ function love.keypressed(key)
     if game.state == "playing" then pauseGame()
     elseif game.state == "paused" then game.state = "playing"
     elseif game.state == "abilities" then game.state = "paused"; game.uiCooldown = 0.2
+    elseif game.state == "difficulty" then game.state = "menu"
     elseif game.state == "settings" then game.state = game.settingsReturn or "menu"
     else love.event.quit() end
   end
@@ -6682,7 +6826,16 @@ function love.mousepressed(x, y, button)
     if isInsideRect(x, y, gx, gy, gw, gh) then openSettings("menu"); return end
     local btnX, btnY, btnW, btnH = menuPlayButtonRect()
     if isInsideRect(x, y, btnX, btnY, btnW, btnH) then
-      startIntro()
+      openDifficulty()
+    end
+    return
+  elseif game.state == "difficulty" and button == 1 then
+    if (game.uiCooldown or 0) > 0 then return end
+    local qx, qy, qw, qh = difficultyBackRect()
+    if isInsideRect(x, y, qx, qy, qw, qh) then game.state = "menu"; return end
+    for i = 1, #DIFFICULTIES do
+      local bx, by, bw, bh = difficultyButtonRect(i)
+      if isInsideRect(x, y, bx, by, bw, bh) then pickDifficulty(i); return end
     end
     return
   elseif (game.state == "paused" or game.state == "settings" or game.state == "abilities") and button == 1 then
@@ -6760,7 +6913,16 @@ function love.touchpressed(id, x, y)
     if isInsideRect(screenX, screenY, gx, gy, gw, gh) then openSettings("menu"); return end
     local btnX, btnY, btnW, btnH = menuPlayButtonRect()
     if isInsideRect(screenX, screenY, btnX, btnY, btnW, btnH) then
-      startIntro()
+      openDifficulty()
+    end
+    return
+  elseif game.state == "difficulty" then
+    if (game.uiCooldown or 0) > 0 then return end
+    local qx, qy, qw, qh = difficultyBackRect()
+    if isInsideRect(screenX, screenY, qx, qy, qw, qh) then game.state = "menu"; return end
+    for i = 1, #DIFFICULTIES do
+      local bx, by, bw, bh = difficultyButtonRect(i)
+      if isInsideRect(screenX, screenY, bx, by, bw, bh) then pickDifficulty(i); return end
     end
     return
   elseif game.state == "paused" or game.state == "settings" or game.state == "abilities" then
