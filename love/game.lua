@@ -343,6 +343,40 @@ local game = {
 -- Nivel de dificultad activo (lee game.difficulty, declarado arriba como forward).
 function curDiff() return DIFF_BY_KEY[game.difficulty] or DIFFICULTIES[2] end
 
+-- =============================================================================
+-- LA PULPERÍA: perks permanentes comprados con "lochas" (guardados en save.lua).
+-- costs[i] = cuánto cuesta subir AL nivel i.
+-- =============================================================================
+local PULPERIA = {
+  { key = "revive",  name = "Segunda vida",        desc = "Revivís al llenarse el culillo (medio tanque)", max = 2, costs = { 400, 900 } },
+  { key = "ventaja", name = "Ventaja de arranque", desc = "Empezás la partida con mejoras ya tomadas",     max = 3, costs = { 150, 300, 500 } },
+  { key = "reroll",  name = "Buena estrella",      desc = "Rerollás las cartas de cada oleada",            max = 2, costs = { 200, 450 } },
+  { key = "cana",    name = "Caña e'plata",        desc = "+25% lochas por partida",                       max = 3, costs = { 120, 250, 420 } },
+}
+local function perkLevel(key) return (Save.data.shop and Save.data.shop[key]) or 0 end
+local function perkNextCost(p)
+  local lvl = perkLevel(p.key)
+  if lvl >= p.max then return nil end       -- al tope
+  return p.costs[lvl + 1]
+end
+-- Compra un nivel del perk si hay saldo y no está al tope. Devuelve true si compró.
+local function pulperiaBuy(p)
+  local cost = perkNextCost(p)
+  if not cost or (Save.data.lochas or 0) < cost then return false end
+  Save.data.lochas = Save.data.lochas - cost
+  Save.data.shop[p.key] = perkLevel(p.key) + 1
+  Save.write()
+  return true
+end
+-- Lochas ganadas al terminar una partida (según oleada, con bono de Caña e'plata).
+local function earnLochas()
+  local base = (game.wave or 1) * 10
+  local ganadas = math.floor(base * (1 + 0.25 * perkLevel("cana")))
+  Save.data.lochas = (Save.data.lochas or 0) + ganadas
+  Save.write()
+  return ganadas
+end
+
 local function length(x, y)
   return math.sqrt(x * x + y * y)
 end
@@ -516,6 +550,20 @@ local function pick3RandomUpgrades()
   end
 
   return result
+end
+
+-- Otorga una mejora normal al azar (no al tope). Para "Ventaja de arranque".
+local function grantRandomUpgrade()
+  local pool = {}
+  game.playerUpgrades = game.playerUpgrades or {}
+  for _, u in ipairs(UPGRADE_CATALOG) do
+    if (game.playerUpgrades[u.id] or 0) < (u.maxLevel or 3) then table.insert(pool, u) end
+  end
+  if #pool == 0 then return end
+  local u = pool[love.math.random(1, #pool)]
+  local nextLvl = (game.playerUpgrades[u.id] or 0) + 1
+  game.playerUpgrades[u.id] = nextLvl
+  if u.apply then u.apply(game.player, game, nextLvl) end
 end
 
 local VENEZUELAN_BOSSES = {
@@ -776,6 +824,15 @@ end
 local function triggerWaveUpgrade()
   game.state = "upgrade"
   game.upgradeOptions = pick3RandomUpgrades()
+  game.rerollsLeft = game.rerollBase or 0        -- Buena estrella: rerolls de esta oleada
+end
+
+-- Vuelve a tirar las cartas de mejora (perk Buena estrella).
+local function rerollUpgrades()
+  if (game.rerollsLeft or 0) <= 0 then return end
+  game.rerollsLeft = game.rerollsLeft - 1
+  game.upgradeOptions = pick3RandomUpgrades()
+  Audio.playSfx("uiClick")
 end
 
 local function selectUpgrade(index)
@@ -964,6 +1021,14 @@ local function resetGame()
     end
   end
 
+  -- Perks de La pulpería (permanentes)
+  local shop = Save.data.shop or {}
+  game.player.metaRevives = shop.revive or 0        -- Segunda vida: revividas disponibles
+  game.player.metaRevivesUsed = 0
+  game.rerollBase = shop.reroll or 0                -- Buena estrella: rerolls por oleada
+  game.rerollsLeft = 0
+  for _ = 1, (shop.ventaja or 0) do grantRandomUpgrade() end   -- Ventaja de arranque
+
   startWave(1)
   game.state = "playing"
 end
@@ -1144,6 +1209,13 @@ local function damagePlayerFear(amount, source)
         e.hp = (e.hp or 1) - 4
         e.hitFlash = 0.3
       end
+    elseif (player.metaRevives or 0) > (player.metaRevivesUsed or 0) then
+      -- Segunda vida (perk de La pulpería): revive con medio tanque de culillo.
+      player.metaRevivesUsed = (player.metaRevivesUsed or 0) + 1
+      game.fear = 50
+      game.screenShake = 0.45
+      addFloatingText("¡OTRA VIDA, MI PANA!", player.x, player.y - 50, { 0.55, 0.95, 0.55 })
+      table.insert(game.bossEffects, { kind = "player_animas_nova", x = player.x, y = player.y, radius = 30, maxRadius = 300, life = 1.0 })
     else
       -- Registra quién te derrotó: el jefe de la fuente, o un jefe aún vivo en pantalla.
       -- Si no hay jefe involucrado (p. ej. oleada normal), no se nombra ninguno.
@@ -5002,6 +5074,27 @@ local function difficultyBackRect()
   return 24, 20, 128, 36
 end
 
+-- La pulpería: botón en el menú (esquina sup. izq.) y layout de la pantalla.
+local function menuShopButtonRect()
+  return 16, 16, 150, 36
+end
+local function pulperiaRowRect(i)
+  local width, height = screenDims()
+  local cw = math.min(560, width - 48)
+  local ch, gap = 74, 14
+  local cx = math.floor(width / 2 - cw / 2)
+  local startY = math.floor(height * 0.26)
+  return cx, startY + (i - 1) * (ch + gap), cw, ch
+end
+local function pulperiaBuyRect(i)
+  local rx, ry, rw, rh = pulperiaRowRect(i)
+  local bw, bh = 134, 42
+  return rx + rw - bw - 14, ry + rh / 2 - bh / 2, bw, bh
+end
+local function pulperiaBackRect()
+  return 24, 20, 128, 36
+end
+
 local function isInsideRect(px, py, rx, ry, rw, rh)
   return px >= rx and px <= rx + rw and py >= ry and py <= ry + rh
 end
@@ -5816,6 +5909,21 @@ local function drawMenu()
   love.graphics.setColor(1.0, 0.78, 0.78)
   love.graphics.print("No dejes que el culillo llegue a 100%", descX, rows[3])
 
+  -- Botón de La pulpería (esquina superior izquierda)
+  local shx, shy, shw, shh = menuShopButtonRect()
+  local shHover = (not game.realMobile) and isInsideRect(mx, my, shx, shy, shw, shh)
+  love.graphics.setColor(0.10, 0.09, 0.04, 0.82)
+  love.graphics.rectangle("fill", shx, shy, shw, shh, 8, 8)
+  love.graphics.setColor(0.98, 0.86, 0.35, shHover and 0.95 or 0.6)
+  love.graphics.rectangle("line", shx, shy, shw, shh, 8, 8)
+  love.graphics.setColor(0.98, 0.84, 0.30)   -- moneda
+  love.graphics.circle("fill", shx + 18, shy + shh / 2, 8)
+  love.graphics.setColor(0.70, 0.55, 0.12)
+  love.graphics.circle("line", shx + 18, shy + shh / 2, 8)
+  love.graphics.setFont(game.fonts.small)
+  love.graphics.setColor(0.98, 0.92, 0.72)
+  love.graphics.printf("La pulpería", shx + 30, shy + shh / 2 - 8, shw - 36, "center")
+
   -- Botón de Ajustes (engranaje) en la esquina superior derecha del menú
   local gx, gy, gw, gh = menuGearRect()
   local gmx, gmy = toVirtual(love.mouse.getPosition())
@@ -5908,6 +6016,87 @@ local function drawDifficulty()
 
   -- Botón "Pa'l menú" (volver)
   local qx, qy, qw, qh = difficultyBackRect()
+  local qhov = (not game.realMobile) and isInsideRect(mx, my, qx, qy, qw, qh)
+  love.graphics.setColor(0.06, 0.12, 0.10, 0.8)
+  love.graphics.rectangle("fill", qx, qy, qw, qh, 9, 9)
+  love.graphics.setColor(0.35, 0.70, 0.48, qhov and 0.95 or 0.55)
+  love.graphics.rectangle("line", qx, qy, qw, qh, 9, 9)
+  love.graphics.setFont(game.fonts.small)
+  love.graphics.setColor(0.86, 0.94, 0.90)
+  love.graphics.printf("< Pa'l menú", qx, qy + qh / 2 - 8, qw, "center")
+end
+
+-- La pulpería: tienda de perks permanentes (se paga con lochas).
+local function drawPulperia()
+  local width, height = screenDims()
+  local t = game.menuTime or 0
+  local mx, my = toVirtual(love.mouse.getPosition())
+
+  for y = 0, height, 4 do
+    local f = y / height
+    love.graphics.setColor(0.03 + f * 0.02, 0.05 + f * 0.03, 0.04 + f * 0.012)
+    love.graphics.rectangle("fill", 0, y, width, 4)
+  end
+  if game.menuStars then
+    for _, s in ipairs(game.menuStars) do
+      local a = 0.18 + 0.5 * (0.5 + 0.5 * math.sin(t * s.speed + s.phase))
+      love.graphics.setColor(0.9, 0.95, 1.0, a)
+      love.graphics.circle("fill", s.x * width, s.y * height, s.size)
+    end
+  end
+
+  -- Título + saldo
+  love.graphics.setFont(game.fonts.hero or game.fonts.title)
+  local ty = math.floor(height * 0.09)
+  love.graphics.setColor(0.01, 0.02, 0.03, 0.9)
+  love.graphics.printf("LA PULPERÍA", 2, ty + 2, width, "center")
+  love.graphics.setColor(0.98, 0.86, 0.35)
+  love.graphics.printf("LA PULPERÍA", 0, ty, width, "center")
+  love.graphics.setFont(game.fonts.body)
+  love.graphics.setColor(0.95, 0.92, 0.80)
+  love.graphics.printf("Tienes " .. (Save.data.lochas or 0) .. " lochas", 0, ty + 40, width, "center")
+
+  for i, p in ipairs(PULPERIA) do
+    local rx, ry, rw, rh = pulperiaRowRect(i)
+    local lvl = perkLevel(p.key)
+    local cost = perkNextCost(p)
+    love.graphics.setColor(0.07, 0.11, 0.10, 0.92)
+    love.graphics.rectangle("fill", rx, ry, rw, rh, 12, 12)
+    love.graphics.setColor(0.35, 0.55, 0.45, 0.5)
+    love.graphics.rectangle("line", rx, ry, rw, rh, 12, 12)
+    love.graphics.setFont(game.fonts.button or game.fonts.body)
+    love.graphics.setColor(0.98, 0.86, 0.35)
+    love.graphics.print(p.name, rx + 18, ry + 12)
+    love.graphics.setFont(game.fonts.small)
+    love.graphics.setColor(0.80, 0.88, 0.84)
+    love.graphics.print("Nivel " .. lvl .. "/" .. p.max, rx + 18, ry + 42)
+    love.graphics.setColor(0.72, 0.80, 0.78, 0.9)
+    love.graphics.printf(p.desc, rx + 244, ry + 14, rw - 244 - 160, "left")
+
+    local bx, by, bw, bh = pulperiaBuyRect(i)
+    local maxed = (cost == nil)
+    local canBuy = cost and (Save.data.lochas or 0) >= cost
+    local hov = (not game.realMobile) and isInsideRect(mx, my, bx, by, bw, bh)
+    if maxed then
+      love.graphics.setColor(0.18, 0.22, 0.20, 0.9)
+    elseif canBuy then
+      love.graphics.setColor(0.14, hov and 0.42 or 0.32, 0.20, 0.95)
+    else
+      love.graphics.setColor(0.22, 0.10, 0.10, 0.8)
+    end
+    love.graphics.rectangle("fill", bx, by, bw, bh, 9, 9)
+    love.graphics.setColor(0.5, 0.8, 0.55, (canBuy and (hov and 0.95 or 0.7)) or 0.4)
+    love.graphics.rectangle("line", bx, by, bw, bh, 9, 9)
+    love.graphics.setFont(game.fonts.small)
+    love.graphics.setColor(0.95, 0.98, 0.95)
+    local label
+    if maxed then label = "AL TOPE"
+    elseif canBuy then label = "Comprar\n" .. cost .. " lochas"
+    else label = "Faltan\n" .. (cost - (Save.data.lochas or 0)) .. " lochas" end
+    love.graphics.printf(label, bx, by + 6, bw, "center")
+  end
+
+  local qx, qy, qw, qh = pulperiaBackRect()
   local qhov = (not game.realMobile) and isInsideRect(mx, my, qx, qy, qw, qh)
   love.graphics.setColor(0.06, 0.12, 0.10, 0.8)
   love.graphics.rectangle("fill", qx, qy, qw, qh, 9, 9)
@@ -6079,7 +6268,7 @@ local function drawGameOver()
 
   local rise = (1 - a) * 14                  -- el panel sube un poco al aparecer
   local panelW = 388
-  local panelH = 222
+  local panelH = 250
   local panelX = width / 2 - panelW / 2
   local panelY = height / 2 - panelH / 2 + rise
 
@@ -6125,7 +6314,15 @@ local function drawGameOver()
     love.graphics.setColor(0.62, 0.72, 0.72, a)
     love.graphics.printf("Tu mejor: Oleada " .. Save.data.bestWave, panelX, cursorY, panelW, "center")
   end
-  cursorY = cursorY + 28
+  cursorY = cursorY + 24
+
+  -- Lochas ganadas en esta partida
+  if (game.lochasGanadas or 0) > 0 then
+    love.graphics.setFont(game.fonts.body)
+    love.graphics.setColor(0.98, 0.86, 0.35, a)
+    love.graphics.printf("+" .. game.lochasGanadas .. " lochas", panelX, cursorY, panelW, "center")
+    cursorY = cursorY + 28
+  end
 
   -- Boton de reinicio
   local btnW, btnH = 240, 46
@@ -6149,6 +6346,12 @@ local function upgradeCardRect(index)
   local x = startX + (index - 1) * (cardW + gap)
   local y = math.floor(height * 0.31)
   return x, y, cardW, cardH
+end
+
+local function rerollButtonRect()
+  local width, height = screenDims()
+  local rw, rh = 220, 30
+  return math.floor(width / 2 - rw / 2), height - 76, rw, rh
 end
 
 local UPGRADE_COLORS = {
@@ -6529,9 +6732,22 @@ local function drawUpgradeMenu()
         love.graphics.setColor(catColor[1], catColor[2], catColor[3], 0.55)
         love.graphics.rectangle("line", btnX, btnY, btnW, btnH, 8, 8)
         love.graphics.setColor(0.90, 0.96, 0.92)
-        love.graphics.printf("ELEGIR  [" .. i .. "]", btnX, btnY + 7, btnW, "center")
+        love.graphics.printf("AGARRA  [" .. i .. "]", btnX, btnY + 7, btnW, "center")
       end
     end
+  end
+
+  -- Botón Rerollar (perk Buena estrella), solo si quedan rerolls
+  if (game.rerollsLeft or 0) > 0 then
+    local rx, ry, rw, rh = rerollButtonRect()
+    local rhov = (not game.realMobile) and isInsideRect(mx, my, rx, ry, rw, rh)
+    love.graphics.setColor(0.10, 0.18, 0.28, 0.92)
+    love.graphics.rectangle("fill", rx, ry, rw, rh, 8, 8)
+    love.graphics.setColor(0.45, 0.80, 0.95, rhov and 0.95 or 0.6)
+    love.graphics.rectangle("line", rx, ry, rw, rh, 8, 8)
+    love.graphics.setFont(game.fonts.small)
+    love.graphics.setColor(0.85, 0.95, 1.0)
+    love.graphics.printf("Rerollar (" .. game.rerollsLeft .. ")  [R]", rx, ry + rh / 2 - 8, rw, "center")
   end
 
   -- Pie de página con atajos
@@ -6699,6 +6915,12 @@ local function openDifficulty()
   game.uiCooldown = 0.15
 end
 
+-- Abre La pulpería (tienda de perks permanentes).
+local function openPulperia()
+  game.state = "pulperia"
+  game.uiCooldown = 0.15
+end
+
 -- Elige una dificultad y arranca la animación de intro.
 local function pickDifficulty(i)
   local dd = DIFFICULTIES[i]
@@ -6759,6 +6981,7 @@ function love.update(dt)
       game._overPlayed = true
       game.gameOverAt = love.timer.getTime()   -- inicia la cinemática de derrota
       game.newRecord = Save.recordRun(game.wave or 1, game.elapsed or 0)
+      game.lochasGanadas = earnLochas()
       Audio.playSfx("gameOver", 0.9)
     end
   else
@@ -6780,6 +7003,8 @@ function love.draw()
     drawMenu()
   elseif game.state == "difficulty" then
     drawDifficulty()
+  elseif game.state == "pulperia" then
+    drawPulperia()
   elseif game.state == "settings" and game.settingsReturn == "menu" then
     drawMenu()
     drawSettings()
@@ -6841,12 +7066,15 @@ function love.keypressed(key)
       selectUpgrade(2)
     elseif key == "3" or key == "kp3" then
       selectUpgrade(3)
+    elseif key == "r" then
+      rerollUpgrades()
     end
   elseif key == "escape" then
     if game.state == "playing" then pauseGame()
     elseif game.state == "paused" then game.state = "playing"
     elseif game.state == "abilities" then game.state = "paused"; game.uiCooldown = 0.2
     elseif game.state == "difficulty" then game.state = "menu"
+    elseif game.state == "pulperia" then game.state = "menu"
     elseif game.state == "settings" then persistSettings(); game.state = game.settingsReturn or "menu"
     else love.event.quit() end
   end
@@ -6861,6 +7089,8 @@ function love.mousepressed(x, y, button)
   if game.state == "menu" and button == 1 then
     local gx, gy, gw, gh = menuGearRect()
     if isInsideRect(x, y, gx, gy, gw, gh) then openSettings("menu"); return end
+    local shx, shy, shw, shh = menuShopButtonRect()
+    if isInsideRect(x, y, shx, shy, shw, shh) then openPulperia(); return end
     local btnX, btnY, btnW, btnH = menuPlayButtonRect()
     if isInsideRect(x, y, btnX, btnY, btnW, btnH) then
       openDifficulty()
@@ -6875,6 +7105,18 @@ function love.mousepressed(x, y, button)
       if isInsideRect(x, y, bx, by, bw, bh) then pickDifficulty(i); return end
     end
     return
+  elseif game.state == "pulperia" and button == 1 then
+    if (game.uiCooldown or 0) > 0 then return end
+    local qx, qy, qw, qh = pulperiaBackRect()
+    if isInsideRect(x, y, qx, qy, qw, qh) then game.state = "menu"; return end
+    for i = 1, #PULPERIA do
+      local bx, by, bw, bh = pulperiaBuyRect(i)
+      if isInsideRect(x, y, bx, by, bw, bh) then
+        if pulperiaBuy(PULPERIA[i]) then Audio.playSfx("upgrade") end
+        return
+      end
+    end
+    return
   elseif (game.state == "paused" or game.state == "settings" or game.state == "abilities") and button == 1 then
     handleOverlayPress(x, y)
     return
@@ -6882,6 +7124,10 @@ function love.mousepressed(x, y, button)
     if gameOverElapsed() > 1.35 then resetGame() end
     return
   elseif game.state == "upgrade" and button == 1 then
+    if (game.rerollsLeft or 0) > 0 then
+      local rx, ry, rw, rh = rerollButtonRect()
+      if isInsideRect(x, y, rx, ry, rw, rh) then rerollUpgrades(); return end
+    end
     for i = 1, 3 do
       local cx, cy, cw, ch = upgradeCardRect(i)
       if isInsideRect(x, y, cx, cy, cw, ch) then
@@ -6948,6 +7194,8 @@ function love.touchpressed(id, x, y)
   if game.state == "menu" then
     local gx, gy, gw, gh = menuGearRect()
     if isInsideRect(screenX, screenY, gx, gy, gw, gh) then openSettings("menu"); return end
+    local shx, shy, shw, shh = menuShopButtonRect()
+    if isInsideRect(screenX, screenY, shx, shy, shw, shh) then openPulperia(); return end
     local btnX, btnY, btnW, btnH = menuPlayButtonRect()
     if isInsideRect(screenX, screenY, btnX, btnY, btnW, btnH) then
       openDifficulty()
@@ -6962,6 +7210,18 @@ function love.touchpressed(id, x, y)
       if isInsideRect(screenX, screenY, bx, by, bw, bh) then pickDifficulty(i); return end
     end
     return
+  elseif game.state == "pulperia" then
+    if (game.uiCooldown or 0) > 0 then return end
+    local qx, qy, qw, qh = pulperiaBackRect()
+    if isInsideRect(screenX, screenY, qx, qy, qw, qh) then game.state = "menu"; return end
+    for i = 1, #PULPERIA do
+      local bx, by, bw, bh = pulperiaBuyRect(i)
+      if isInsideRect(screenX, screenY, bx, by, bw, bh) then
+        if pulperiaBuy(PULPERIA[i]) then Audio.playSfx("upgrade") end
+        return
+      end
+    end
+    return
   elseif game.state == "paused" or game.state == "settings" or game.state == "abilities" then
     handleOverlayPress(screenX, screenY)
     return
@@ -6969,6 +7229,10 @@ function love.touchpressed(id, x, y)
     if gameOverElapsed() > 1.35 then resetGame() end
     return
   elseif game.state == "upgrade" then
+    if (game.rerollsLeft or 0) > 0 then
+      local rx, ry, rw, rh = rerollButtonRect()
+      if isInsideRect(screenX, screenY, rx, ry, rw, rh) then rerollUpgrades(); return end
+    end
     for i = 1, 3 do
       local cx, cy, cw, ch = upgradeCardRect(i)
       if isInsideRect(screenX, screenY, cx, cy, cw, ch) then
