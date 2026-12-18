@@ -1,0 +1,77 @@
+-- save.lua — guardado en disco: ajustes y mejor récord.
+-- Formato: un archivo Lua que devuelve una tabla (patrón estándar de LÖVE),
+-- escrito en la carpeta de guardado del juego.
+-- shortcut: el archivo es Lua ejecutable, así que un save manipulado podría correr
+-- código; es un juego local de un jugador, se asume confiable. Si algún día se
+-- sincroniza en la nube o se comparte, cambiar a un formato de datos puro.
+local Save = {}
+
+local FILE = "progreso.sav"
+
+-- nil en musicVol/sfxVol = usar el valor por defecto del audio.
+Save.data = {
+  musicVol = nil, sfxVol = nil, muted = false,
+  difficulty = "majomeno",
+  bestWave = 0, bestTime = 0,
+}
+
+-- Lista fija: las claves iniciadas en nil no existen en Save.data, así que no se
+-- pueden recorrer con pairs; hay que nombrarlas para poder cargarlas del archivo.
+local KEYS = { "musicVol", "sfxVol", "muted", "difficulty", "bestWave", "bestTime" }
+
+function Save.serialize(d)
+  return string.format(
+    "return {\n  musicVol = %s,\n  sfxVol = %s,\n  muted = %s,\n  difficulty = %q,\n  bestWave = %d,\n  bestTime = %d,\n}\n",
+    d.musicVol and string.format("%.4f", d.musicVol) or "nil",
+    d.sfxVol and string.format("%.4f", d.sfxVol) or "nil",
+    d.muted and "true" or "false",
+    tostring(d.difficulty or "majomeno"),
+    math.floor(d.bestWave or 0),
+    math.floor(d.bestTime or 0))
+end
+
+function Save.load()
+  if love.filesystem.getInfo(FILE) then
+    local chunk = love.filesystem.load(FILE)          -- archivo propio en la carpeta de guardado
+    if chunk then
+      local ok, t = pcall(chunk)
+      if ok and type(t) == "table" then
+        for _, k in ipairs(KEYS) do
+          if t[k] ~= nil then Save.data[k] = t[k] end
+        end
+      end
+    end
+  end
+  return Save.data
+end
+
+function Save.write()
+  love.filesystem.write(FILE, Save.serialize(Save.data))
+end
+
+-- Guarda el récord si esta partida lo superó. Devuelve true si hubo récord nuevo.
+function Save.recordRun(wave, time)
+  local nuevo = false
+  if (wave or 0) > (Save.data.bestWave or 0) then
+    Save.data.bestWave = wave
+    Save.data.bestTime = math.floor(time or 0)
+    nuevo = true
+  elseif (wave or 0) == (Save.data.bestWave or 0) and (time or 0) > (Save.data.bestTime or 0) then
+    Save.data.bestTime = math.floor(time or 0)
+    nuevo = true
+  end
+  if nuevo then Save.write() end
+  return nuevo
+end
+
+-- Chequeo rápido: serializar y volver a leer da los mismos valores.
+function Save.selfTest()
+  local src = { musicVol = 0.3, sfxVol = 0.7, muted = true, difficulty = "arrecho", bestWave = 12, bestTime = 95 }
+  local f = assert(load(Save.serialize(src)))
+  local back = f()
+  assert(math.abs(back.musicVol - 0.3) < 1e-3 and back.muted == true
+    and back.difficulty == "arrecho" and back.bestWave == 12 and back.bestTime == 95, "save roundtrip")
+  return true
+end
+
+return Save

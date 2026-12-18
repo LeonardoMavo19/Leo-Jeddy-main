@@ -1,4 +1,5 @@
 local Audio = require("audio")
+local Save = require("save")
 
 local BOSS_LEGENDARY_SKILLS = {
   el_silbon = {
@@ -5122,6 +5123,14 @@ local function toggleEquip(key)
 end
 
 -- Procesa un toque/clic sobre los overlays de pausa o ajustes. Devuelve true si lo consumió.
+-- Vuelca los ajustes de audio al guardado (se llama al salir de Ajustes).
+local function persistSettings()
+  Save.data.musicVol = Audio.getMusicVol()
+  Save.data.sfxVol = Audio.getSfxVol()
+  Save.data.muted = Audio.isMuted()
+  Save.write()
+end
+
 local function handleOverlayPress(vx, vy)
   if (game.uiCooldown or 0) > 0 then return true end   -- ignora el toque heredado tras cambiar de pantalla
   if game.state == "paused" then
@@ -5155,7 +5164,7 @@ local function handleOverlayPress(vx, vy)
     local mx, my, mw, mh = settingsMuteRect()
     if isInsideRect(vx, vy, mx, my, mw, mh) then Audio.toggleMute(); game.uiCooldown = 0.2; Audio.playSfx("uiClick"); return true end
     local bx, by, bw, bh = settingsBackRect()
-    if isInsideRect(vx, vy, bx, by, bw, bh) then game.state = game.settingsReturn or "menu"; game.uiCooldown = 0.2; Audio.playSfx("uiClick"); return true end
+    if isInsideRect(vx, vy, bx, by, bw, bh) then persistSettings(); game.state = game.settingsReturn or "menu"; game.uiCooldown = 0.2; Audio.playSfx("uiClick"); return true end
     return true
   end
   return false
@@ -5689,6 +5698,13 @@ local function drawMenu()
   love.graphics.setColor(0.85, 0.94, 0.90)
   love.graphics.printf("¿Sueños o no?", subX, subY + 6, subW, "center")
 
+  -- Mejor marca guardada
+  if (Save.data.bestWave or 0) > 0 then
+    love.graphics.setFont(game.fonts.small)
+    love.graphics.setColor(0.96, 0.82, 0.35, 0.95)
+    love.graphics.printf("Tu mejor vaina: Oleada " .. Save.data.bestWave, 0, subY + 32, width, "center")
+  end
+
   -- 8. Botón Principal "JUGAR AHORA"
   local btnX, btnY, btnW, btnH = menuPlayButtonRect()
   local isHover = isInsideRect(mx, my, btnX, btnY, btnW, btnH)
@@ -6063,7 +6079,7 @@ local function drawGameOver()
 
   local rise = (1 - a) * 14                  -- el panel sube un poco al aparecer
   local panelW = 388
-  local panelH = 196
+  local panelH = 222
   local panelX = width / 2 - panelW / 2
   local panelY = height / 2 - panelH / 2 + rise
 
@@ -6099,7 +6115,17 @@ local function drawGameOver()
   love.graphics.setFont(game.fonts.small)
   love.graphics.setColor(0.70, 0.80, 0.80, a)
   love.graphics.printf("Oleada " .. (game.wave or 1) .. "   ·   " .. tStr .. "   ·   " .. curDiff().name, panelX, cursorY, panelW, "center")
-  cursorY = cursorY + 32
+  cursorY = cursorY + 24
+
+  -- Mejor marca / récord nuevo
+  if game.newRecord then
+    love.graphics.setColor(0.98, 0.82, 0.30, a)
+    love.graphics.printf("¡Récord nuevo, qué arrecho!", panelX, cursorY, panelW, "center")
+  elseif (Save.data.bestWave or 0) > 0 then
+    love.graphics.setColor(0.62, 0.72, 0.72, a)
+    love.graphics.printf("Tu mejor: Oleada " .. Save.data.bestWave, panelX, cursorY, panelW, "center")
+  end
+  cursorY = cursorY + 28
 
   -- Boton de reinicio
   local btnW, btnH = 240, 46
@@ -6535,6 +6561,14 @@ function love.load()
 
   -- Audio procedural (efectos + música ambiental en bucle)
   Audio.init()
+
+  -- Progreso guardado: ajustes, dificultad y mejor récord
+  Save.load()
+  if Save.data.musicVol then Audio.setMusicVol(Save.data.musicVol) end
+  if Save.data.sfxVol then Audio.setSfxVol(Save.data.sfxVol) end
+  Audio.setMuted(Save.data.muted)
+  game.difficulty = Save.data.difficulty or "majomeno"
+
   Audio.setScene("menu")
 
   -- Sprites pixel-art del jugador: idle + caminar (6) + lanzar (4)
@@ -6670,6 +6704,8 @@ local function pickDifficulty(i)
   local dd = DIFFICULTIES[i]
   if not dd then return end
   game.difficulty = dd.key
+  Save.data.difficulty = dd.key
+  Save.write()
   Audio.playSfx("uiClick")
   startIntro()
 end
@@ -6722,6 +6758,7 @@ function love.update(dt)
     if not game._overPlayed then
       game._overPlayed = true
       game.gameOverAt = love.timer.getTime()   -- inicia la cinemática de derrota
+      game.newRecord = Save.recordRun(game.wave or 1, game.elapsed or 0)
       Audio.playSfx("gameOver", 0.9)
     end
   else
@@ -6810,7 +6847,7 @@ function love.keypressed(key)
     elseif game.state == "paused" then game.state = "playing"
     elseif game.state == "abilities" then game.state = "paused"; game.uiCooldown = 0.2
     elseif game.state == "difficulty" then game.state = "menu"
-    elseif game.state == "settings" then game.state = game.settingsReturn or "menu"
+    elseif game.state == "settings" then persistSettings(); game.state = game.settingsReturn or "menu"
     else love.event.quit() end
   end
 end
