@@ -2244,10 +2244,10 @@ local function updateGame(dt)
         -- solo se desbloquea si el jugador la elige (ver selectUpgrade). No es automática.
         game.defeatedBossReward = defeated.bossId
       end
-      -- Tajada 4: desbloquear la ficha del bestiario (primera vez que lo derrotás)
-      local bkey = defeated.isBoss and defeated.bossId or defeated.typeKey
-      if bkey and Save.data.bestiary and not Save.data.bestiary[bkey] then
-        Save.data.bestiary[bkey] = true
+      -- Tajada 4: desbloquear la ficha del bestiario del jefe (primera vez que lo derrotás)
+      if defeated.isBoss and defeated.bossId and Save.data.bestiary
+         and not Save.data.bestiary[defeated.bossId] then
+        Save.data.bestiary[defeated.bossId] = true
         Save.write()
       end
       -- Soltar piedras en el suelo
@@ -6097,7 +6097,7 @@ local function drawMenu()
   love.graphics.circle("line", shx + 18, shy + shh / 2, 8)
   love.graphics.setFont(game.fonts.small)
   love.graphics.setColor(0.98, 0.92, 0.72)
-  love.graphics.printf("La pulpería", shx + 30, shy + shh / 2 - 8, shw - 36, "center")
+  love.graphics.printf("La bodega", shx + 30, shy + shh / 2 - 8, shw - 36, "center")
 
   -- Botón del Bestiario (debajo de La pulpería)
   local bbx, bby, bbw, bbh = menuBestiaryButtonRect()
@@ -6239,9 +6239,9 @@ local function drawPulperia()
   love.graphics.setFont(game.fonts.hero or game.fonts.title)
   local ty = math.floor(height * 0.09)
   love.graphics.setColor(0.01, 0.02, 0.03, 0.9)
-  love.graphics.printf("LA PULPERÍA", 2, ty + 2, width, "center")
+  love.graphics.printf("LA BODEGA", 2, ty + 2, width, "center")
   love.graphics.setColor(0.98, 0.86, 0.35)
-  love.graphics.printf("LA PULPERÍA", 0, ty, width, "center")
+  love.graphics.printf("LA BODEGA", 0, ty, width, "center")
   love.graphics.setFont(game.fonts.body)
   love.graphics.setColor(0.95, 0.92, 0.80)
   love.graphics.printf("Tienes " .. (Save.data.lochas or 0) .. " lochas", 0, ty + 40, width, "center")
@@ -6297,26 +6297,9 @@ local function drawPulperia()
   love.graphics.printf("< Pa'l menú", qx, qy + qh / 2 - 8, qw, "center")
 end
 
--- Tajada 4: Bestiario — fichas de folklore que se desbloquean al derrotar al espanto.
-local BESTIARY_LORE = {
-  larva = "Sanguijuela de pesadilla: se arrastra, excava bajo tierra y emerge a morderte.",
-  bestia = "Fiera peluda de monte que no para de perseguirte y escupe su miedo de lejos.",
-  arana = "Arañota veloz que corre por las paredes del sueño. No la pierdas de vista.",
-  espectro = "Alma llorona que guarda distancia y te lanza su lamento helado.",
-  ojo = "Ojo flotante que todo lo ve; su mirada te clava el culillo.",
-  fauces = "Pura boca y dientes. Lento, pero si te alcanza te da una mordida arrecha.",
-  golem = "Mole de piedra del inframundo. Aguanta plomo y pega como un camión.",
-  candileja = "Ánima en candela que vaga echando chispas; al caer revienta en fuego. ¡Apártate!",
-  rebullon = "Pájaro de mal agüero: al morir se desdobla en dos crías. Mátalo rápido.",
-  ensalmadora = "Curandera del más allá que sana a los otros espantos. Bájala de primero.",
-}
-
--- Lista ordenada: espantos (con cuentico) y luego los 6 jefes (reusan su nombre y lore).
+-- Tajada 4: Bestiario — solo los 6 jefes (reusan su nombre y lore); se desbloquean al derrotarlos.
 local function bestiaryList()
   local list = {}
-  for _, ty in ipairs(ENEMY_TYPES) do
-    list[#list + 1] = { key = ty.key, name = ty.name or ty.key, lore = BESTIARY_LORE[ty.key] or "", boss = false }
-  end
   for _, b in ipairs(VENEZUELAN_BOSSES) do
     list[#list + 1] = { key = b.id, name = b.name, lore = b.lore or b.subtitle or "", boss = true }
   end
@@ -6360,7 +6343,7 @@ local function drawBestiary()
   love.graphics.printf("BESTIARIO", 0, ty, width, "center")
   love.graphics.setFont(game.fonts.small)
   love.graphics.setColor(0.85, 0.88, 0.95)
-  love.graphics.printf("Derrotá a cada espanto pa' llenar su ficha  —  " .. unlocked .. "/" .. #list, 0, ty + 38, width, "center")
+  love.graphics.printf("Derrotá a cada jefe pa' llenar su ficha  —  " .. unlocked .. "/" .. #list, 0, ty + 38, width, "center")
 
   for i, e in ipairs(list) do
     local rx, ry, rw, rh = bestiaryCardRect(i)
@@ -7384,6 +7367,7 @@ function love.mousepressed(x, y, button)
   x, y = toVirtual(x, y)
   local width, height = screenDims()
   if game.state == "menu" and button == 1 then
+    if (game.uiCooldown or 0) > 0 then return end   -- anti-rebote al volver de un submenú
     local gx, gy, gw, gh = menuGearRect()
     if isInsideRect(x, y, gx, gy, gw, gh) then openSettings("menu"); return end
     local shx, shy, shw, shh = menuShopButtonRect()
@@ -7396,18 +7380,18 @@ function love.mousepressed(x, y, button)
     end
     return
   elseif game.state == "difficulty" and button == 1 then
-    if (game.uiCooldown or 0) > 0 then return end
     local qx, qy, qw, qh = difficultyBackRect()
-    if isInsideRect(x, y, qx, qy, qw, qh) then game.state = "menu"; return end
+    if isInsideRect(x, y, qx, qy, qw, qh) then game.state = "menu"; game.uiCooldown = 0.2; return end
+    if (game.uiCooldown or 0) > 0 then return end
     for i = 1, #DIFFICULTIES do
       local bx, by, bw, bh = difficultyButtonRect(i)
       if isInsideRect(x, y, bx, by, bw, bh) then pickDifficulty(i); return end
     end
     return
   elseif game.state == "pulperia" and button == 1 then
-    if (game.uiCooldown or 0) > 0 then return end
     local qx, qy, qw, qh = pulperiaBackRect()
-    if isInsideRect(x, y, qx, qy, qw, qh) then game.state = "menu"; return end
+    if isInsideRect(x, y, qx, qy, qw, qh) then game.state = "menu"; game.uiCooldown = 0.2; return end
+    if (game.uiCooldown or 0) > 0 then return end
     for i = 1, #PULPERIA do
       local bx, by, bw, bh = pulperiaBuyRect(i)
       if isInsideRect(x, y, bx, by, bw, bh) then
@@ -7417,9 +7401,8 @@ function love.mousepressed(x, y, button)
     end
     return
   elseif game.state == "bestiary" and button == 1 then
-    if (game.uiCooldown or 0) > 0 then return end
     local qx, qy, qw, qh = bestiaryBackRect()
-    if isInsideRect(x, y, qx, qy, qw, qh) then game.state = "menu" end
+    if isInsideRect(x, y, qx, qy, qw, qh) then game.state = "menu"; game.uiCooldown = 0.2 end
     return
   elseif (game.state == "paused" or game.state == "settings" or game.state == "abilities") and button == 1 then
     handleOverlayPress(x, y)
@@ -7496,6 +7479,7 @@ function love.touchpressed(id, x, y)
   local screenX, screenY = toVirtual(x, y)
   local width, height = screenDims()
   if game.state == "menu" then
+    if (game.uiCooldown or 0) > 0 then return end   -- anti-rebote al volver de un submenú
     local gx, gy, gw, gh = menuGearRect()
     if isInsideRect(screenX, screenY, gx, gy, gw, gh) then openSettings("menu"); return end
     local shx, shy, shw, shh = menuShopButtonRect()
@@ -7508,18 +7492,18 @@ function love.touchpressed(id, x, y)
     end
     return
   elseif game.state == "difficulty" then
-    if (game.uiCooldown or 0) > 0 then return end
     local qx, qy, qw, qh = difficultyBackRect()
-    if isInsideRect(screenX, screenY, qx, qy, qw, qh) then game.state = "menu"; return end
+    if isInsideRect(screenX, screenY, qx, qy, qw, qh) then game.state = "menu"; game.uiCooldown = 0.2; return end
+    if (game.uiCooldown or 0) > 0 then return end
     for i = 1, #DIFFICULTIES do
       local bx, by, bw, bh = difficultyButtonRect(i)
       if isInsideRect(screenX, screenY, bx, by, bw, bh) then pickDifficulty(i); return end
     end
     return
   elseif game.state == "pulperia" then
-    if (game.uiCooldown or 0) > 0 then return end
     local qx, qy, qw, qh = pulperiaBackRect()
-    if isInsideRect(screenX, screenY, qx, qy, qw, qh) then game.state = "menu"; return end
+    if isInsideRect(screenX, screenY, qx, qy, qw, qh) then game.state = "menu"; game.uiCooldown = 0.2; return end
+    if (game.uiCooldown or 0) > 0 then return end
     for i = 1, #PULPERIA do
       local bx, by, bw, bh = pulperiaBuyRect(i)
       if isInsideRect(screenX, screenY, bx, by, bw, bh) then
@@ -7529,9 +7513,8 @@ function love.touchpressed(id, x, y)
     end
     return
   elseif game.state == "bestiary" then
-    if (game.uiCooldown or 0) > 0 then return end
     local qx, qy, qw, qh = bestiaryBackRect()
-    if isInsideRect(screenX, screenY, qx, qy, qw, qh) then game.state = "menu" end
+    if isInsideRect(screenX, screenY, qx, qy, qw, qh) then game.state = "menu"; game.uiCooldown = 0.2 end
     return
   elseif game.state == "paused" or game.state == "settings" or game.state == "abilities" then
     handleOverlayPress(screenX, screenY)
