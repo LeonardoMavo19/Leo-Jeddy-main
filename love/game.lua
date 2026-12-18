@@ -714,19 +714,26 @@ local ULTRA_SHOT = 0.80   -- disparan más seguido (intervalo * este factor)
 -- shoot = segundos entre disparos de miedo (0 = cuerpo a cuerpo, no dispara).
 -- touchDmg = miedo infligido al tocar al jugador.  weight = probabilidad relativa.
 local ENEMY_TYPES = {
-  { shape = "larva",  hp = 1, speedMul = 1.36, scale = 0.66, shoot = 0,   touchDmg = 6,  minWave = 1, weight = 5,
+  { key = "larva",  name = "Larva del mal sueño", shape = "larva",  hp = 1, speedMul = 1.36, scale = 0.66, shoot = 0,   touchDmg = 6,  minWave = 1, weight = 5,
     col = { aura = {0.46,0.12,0.16}, dark = {0.26,0.09,0.13}, body = {0.52,0.17,0.23}, light = {0.82,0.32,0.36}, eye = {1.0,0.58,0.20}, glow = {1.0,0.34,0.14} } },
-  { shape = "beast",  hp = 2, speedMul = 1.00, scale = 0.72, shoot = 2.2, touchDmg = 7,  minWave = 1, weight = 4 },
-  { shape = "spider", hp = 2, speedMul = 1.52, scale = 0.62, shoot = 0,   touchDmg = 8,  minWave = 1, weight = 4,
+  { key = "bestia", name = "Bestia peluda", shape = "beast",  hp = 2, speedMul = 1.00, scale = 0.72, shoot = 2.2, touchDmg = 7,  minWave = 1, weight = 4 },
+  { key = "arana",  name = "Araña peluda", shape = "spider", hp = 2, speedMul = 1.52, scale = 0.62, shoot = 0,   touchDmg = 8,  minWave = 1, weight = 4,
     col = { aura = {0.14,0.05,0.20}, dark = {0.07,0.06,0.11}, body = {0.17,0.13,0.23}, light = {0.36,0.30,0.46}, eye = {0.98,0.15,0.20}, glow = {1.0,0.20,0.25} } },
-  { shape = "wraith", hp = 3, speedMul = 1.12, scale = 0.86, shoot = 2.6, touchDmg = 9,  minWave = 2, weight = 3,
+  { key = "espectro", name = "Espectro llorón", shape = "wraith", hp = 3, speedMul = 1.12, scale = 0.86, shoot = 2.6, touchDmg = 9,  minWave = 2, weight = 3,
     col = { aura = {0.18,0.38,0.46}, dark = {0.10,0.16,0.20}, body = {0.18,0.28,0.34}, light = {0.42,0.62,0.68}, eye = {0.55,0.98,1.0}, glow = {0.30,0.80,1.0} } },
-  { shape = "eye",    hp = 3, speedMul = 0.72, scale = 0.74, shoot = 1.3, touchDmg = 5,  minWave = 3, weight = 3,
+  { key = "ojo",    name = "Ojo que todo lo ve", shape = "eye",    hp = 3, speedMul = 0.72, scale = 0.74, shoot = 1.3, touchDmg = 5,  minWave = 3, weight = 3,
     col = { aura = {0.34,0.10,0.40}, dark = {0.14,0.05,0.18}, body = {0.32,0.10,0.38}, light = {0.90,0.86,0.82}, eye = {1.0,0.90,0.30}, glow = {0.80,0.30,0.95} } },
-  { shape = "maw",    hp = 5, speedMul = 0.90, scale = 0.98, shoot = 0,   touchDmg = 14, minWave = 3, weight = 2,
+  { key = "fauces", name = "Bocón tragón", shape = "maw",    hp = 5, speedMul = 0.90, scale = 0.98, shoot = 0,   touchDmg = 14, minWave = 3, weight = 2,
     col = { aura = {0.42,0.08,0.08}, dark = {0.16,0.04,0.05}, body = {0.36,0.08,0.09}, light = {0.62,0.16,0.16}, eye = {1.0,0.80,0.20}, glow = {1.0,0.35,0.15} } },
-  { shape = "golem",  hp = 9, speedMul = 0.56, scale = 1.20, shoot = 0,   touchDmg = 18, minWave = 4, weight = 1,
+  { key = "golem",  name = "Mole de piedra", shape = "golem",  hp = 9, speedMul = 0.56, scale = 1.20, shoot = 0,   touchDmg = 18, minWave = 4, weight = 1,
     col = { aura = {0.20,0.26,0.20}, dark = {0.14,0.15,0.13}, body = {0.30,0.32,0.28}, light = {0.52,0.54,0.48}, eye = {0.55,1.0,0.60}, glow = {0.40,1.0,0.50} } },
+  -- Tajada 4: espantos con mañas (reusan formas existentes, paleta propia)
+  { key = "candileja", name = "La Candileja", shape = "maw", hp = 3, speedMul = 0.95, scale = 0.90, shoot = 0, touchDmg = 10, minWave = 3, weight = 2, explodes = true,
+    col = { aura = {0.45,0.14,0.04}, dark = {0.22,0.06,0.03}, body = {0.52,0.14,0.06}, light = {1.0,0.55,0.18}, eye = {1.0,0.85,0.30}, glow = {1.0,0.45,0.12} } },
+  { key = "rebullon", name = "El Rebullón", shape = "wraith", hp = 3, speedMul = 1.15, scale = 0.84, shoot = 0, touchDmg = 8, minWave = 4, weight = 2, splits = 2,
+    col = { aura = {0.28,0.10,0.40}, dark = {0.12,0.05,0.18}, body = {0.30,0.14,0.44}, light = {0.70,0.45,0.95}, eye = {0.85,0.50,1.0}, glow = {0.70,0.30,1.0} } },
+  { key = "ensalmadora", name = "La Ensalmadora", shape = "eye", hp = 4, speedMul = 0.80, scale = 0.80, shoot = 0, touchDmg = 6, minWave = 5, weight = 2, heals = true,
+    col = { aura = {0.10,0.34,0.14}, dark = {0.06,0.16,0.08}, body = {0.14,0.38,0.18}, light = {0.45,1.0,0.50}, eye = {0.80,1.0,0.40}, glow = {0.35,1.0,0.45} } },
 }
 
 local function pickEnemyType()
@@ -760,6 +767,10 @@ local function spawnEnemy()
   local ty = pickEnemyType()
   local baseSpeed = 52 + math.min(34, game.wave * 2.3)
   local hp = ty.hp + math.floor(game.wave / 8)        -- se endurecen con las oleadas
+  -- Tajada 4: encopetados (élites) — grandes, aguantadores y pegan más; sueltan botín
+  local isElite = (game.wave or 1) >= 3 and love.math.random() < 0.08
+  local eScale = isElite and 1.5 or 1
+  if isElite then hp = math.ceil(hp * 3.5) end
   local variant, palette
   if ty.shape == "beast" then
     variant = (love.math.random() < 0.5) and 1 or love.math.random(2, #ENEMY_VARIANTS)
@@ -772,22 +783,28 @@ local function spawnEnemy()
     isBoss = false,
     x = x,
     y = y,
-    width = 26 * ty.scale,
-    height = 34 * ty.scale,
-    scale = ty.scale * (0.92 + love.math.random() * 0.16),
+    width = 26 * ty.scale * eScale,
+    height = 34 * ty.scale * eScale,
+    scale = ty.scale * (0.92 + love.math.random() * 0.16) * eScale,
     speed = baseSpeed * (ty.speedMul or 1) * ULTRA_SPEED * curDiff().speedMul,
     hp = hp,
     maxHp = hp,
+    elite = isElite,
     shape = ty.shape,
     ranged = ranged,
     shootInterval = ranged and (ty.shoot * ULTRA_SHOT) or 0,
     shootTimer = ranged and (ty.shoot * ULTRA_SHOT) or 999,
-    touchDmg = ty.touchDmg or 8,
+    touchDmg = (ty.touchDmg or 8) * (isElite and 1.4 or 1),
     touchCD = 0,
     hitFlash = 0,
     walkTimer = 0,
     variant = variant,
     palette = palette,
+    typeKey = ty.key,
+    explodes = ty.explodes,
+    splits = ty.splits,
+    heals = ty.heals,
+    healTimer = ty.heals and 3 or nil,
   })
   game.enemiesSpawned = game.enemiesSpawned + 1
 end
@@ -1554,6 +1571,25 @@ local function updateMonster(enemy, dt)
     step(1.0)
     contact()
   end
+
+  -- Ensalmadora: cura a los espantos cercanos cada ~3s (Tajada 4)
+  if enemy.heals then
+    enemy.healTimer = (enemy.healTimer or 3) - dt
+    if enemy.healTimer <= 0 then
+      enemy.healTimer = 3
+      local healed = false
+      for _, oe in ipairs(game.enemies) do
+        if oe ~= enemy and not oe.isBoss and (oe.hp or 0) < (oe.maxHp or 1)
+           and length(oe.x - enemy.x, oe.y - enemy.y) < 120 then
+          oe.hp = math.min(oe.maxHp, oe.hp + 1)
+          healed = true
+        end
+      end
+      if healed then
+        table.insert(game.bossEffects, { kind = "ability_burst", color = { 0.35, 1.0, 0.45 }, x = enemy.x, y = enemy.y, radius = 10, maxRadius = 120, life = 0.5 })
+      end
+    end
+  end
 end
 
 local function updateVenezuelanBoss(enemy, dt)
@@ -1975,8 +2011,13 @@ local function updateGame(dt)
     peb.life = (peb.life or 15) - dt
     local distP = length(player.x - peb.x, player.y - peb.y)
     if distP < 28 then
-      Audio.playSfx("pickup", peb.isGold and 0.8 or 0.45)
-      if peb.isGold then
+      Audio.playSfx("pickup", (peb.isGold or peb.isLoot) and 0.8 or 0.45)
+      if peb.isLoot then
+        local n = peb.lochas or 20
+        Save.data.lochas = (Save.data.lochas or 0) + n
+        Save.write()
+        addFloatingText("¡+" .. n .. " lochas!", player.x, player.y - 40, { 1.0, 0.85, 0.30 })
+      elseif peb.isGold then
         game.fear = math.max(0, game.fear - 25)
       else
         if (player.stones or 0) < (player.maxStones or 5) then
@@ -2203,6 +2244,12 @@ local function updateGame(dt)
         -- solo se desbloquea si el jugador la elige (ver selectUpgrade). No es automática.
         game.defeatedBossReward = defeated.bossId
       end
+      -- Tajada 4: desbloquear la ficha del bestiario (primera vez que lo derrotás)
+      local bkey = defeated.isBoss and defeated.bossId or defeated.typeKey
+      if bkey and Save.data.bestiary and not Save.data.bestiary[bkey] then
+        Save.data.bestiary[bkey] = true
+        Save.write()
+      end
       -- Soltar piedras en el suelo
       if love.math.random() < 0.45 or (game.player.stoneDropBonus and love.math.random() < 0.9) then
         table.insert(game.droppedPebbles, {
@@ -2219,6 +2266,43 @@ local function updateGame(dt)
           isGold = true,
           life = 15,
         })
+      end
+      -- Tajada 4: mañas al morir
+      if defeated.explodes then
+        game.screenShake = math.max(game.screenShake or 0, 0.3)
+        Audio.playSfx("boss_cambiaformas", 0.55)
+        table.insert(game.bossEffects, { kind = "ability_burst", color = { 1.0, 0.45, 0.12 }, x = defeated.x, y = defeated.y, radius = 16, maxRadius = 120, life = 0.5 })
+        if length(game.player.x - defeated.x, game.player.y - defeated.y) < 95 then
+          damagePlayerFear(14)
+        end
+        for _, oe in ipairs(game.enemies) do
+          if oe ~= defeated and length(oe.x - defeated.x, oe.y - defeated.y) < 95 then
+            oe.hp = (oe.hp or 1) - 2; oe.hitFlash = 0.25
+          end
+        end
+      end
+      -- Tajada 4: los encopetados sueltan botín
+      if defeated.elite then
+        table.insert(game.droppedPebbles, { x = defeated.x, y = defeated.y, isLoot = true, lochas = 20, life = 18 })
+        if love.math.random() < 0.5 then
+          table.insert(game.droppedPebbles, { x = defeated.x + 12, y = defeated.y, isGold = true, life = 18 })
+        end
+      end
+      if defeated.splits then
+        for _ = 1, defeated.splits do
+          local ang = love.math.random() * math.pi * 2
+          table.insert(game.enemies, {
+            isBoss = false,
+            x = clamp(defeated.x + math.cos(ang) * 14, 20, game.worldWidth - 20),
+            y = clamp(defeated.y + math.sin(ang) * 14, 40, game.worldHeight - 20),
+            width = 26 * 0.5, height = 34 * 0.5, scale = 0.5,
+            speed = (defeated.speed or 80) * 1.25,
+            hp = 1, maxHp = 1, shape = "larva",
+            ranged = false, shootInterval = 0, shootTimer = 999,
+            touchDmg = 5, touchCD = 0, hitFlash = 0, walkTimer = 0,
+            palette = defeated.palette,
+          })
+        end
       end
       table.remove(game.enemies, hitEnemyIndex)
       game.enemiesDefeated = game.enemiesDefeated + 1
@@ -3914,6 +3998,16 @@ local function drawEnemy(enemy)
     love.graphics.circle("fill", enemy.x, enemy.y - 8, 20)
   end
 
+  -- Tajada 4: aro palpitante del encopetado (élite)
+  if enemy.elite then
+    local pulse = 0.55 + 0.45 * math.sin((game.elapsed or 0) * 4)
+    local rr = 20 * (enemy.scale or 1) + 6
+    love.graphics.setColor(1.0, 0.82, 0.25, 0.75 * pulse)
+    love.graphics.setLineWidth(2.5)
+    love.graphics.circle("line", enemy.x, enemy.y - 6, rr)
+    love.graphics.setLineWidth(1)
+  end
+
   if enemy.isBoss then
     drawVenezuelanBoss(enemy)
     return
@@ -4237,7 +4331,18 @@ local function drawWorld()
 
   -- Dibujar piedras sueltas y pepitas de oro en el suelo
   for _, peb in ipairs(game.droppedPebbles or {}) do
-    if peb.isGold then
+    if peb.isLoot then
+      -- Moneda de lochas del encopetado
+      local r = 7 + math.sin((game.elapsed or 0) * 6) * 0.8
+      love.graphics.setColor(1.0, 0.82, 0.18)
+      love.graphics.circle("fill", peb.x, peb.y, r)
+      love.graphics.setColor(0.70, 0.50, 0.05)
+      love.graphics.setLineWidth(1.5)
+      love.graphics.circle("line", peb.x, peb.y, r)
+      love.graphics.setLineWidth(1)
+      love.graphics.setColor(1, 1, 1, 0.85)
+      love.graphics.circle("fill", peb.x - 2, peb.y - 2, 2)
+    elseif peb.isGold then
       -- Pepita de oro brillante
       love.graphics.setColor(1.0, 0.85, 0.20)
       love.graphics.circle("fill", peb.x, peb.y, 6)
@@ -5147,6 +5252,23 @@ end
 local function pulperiaBackRect()
   return 24, 20, 128, 36
 end
+local function menuBestiaryButtonRect()
+  return 16, 58, 150, 36
+end
+local function bestiaryBackRect()
+  return 24, 20, 128, 36
+end
+local function bestiaryCardRect(i)
+  local width, height = screenDims()
+  local cols = 4
+  local margin, gap = 30, 14
+  local cardW = math.floor((width - 2 * margin - (cols - 1) * gap) / cols)
+  local cardH, gapY = 108, 10
+  local startY = math.floor(height * 0.20)
+  local c = (i - 1) % cols
+  local r = math.floor((i - 1) / cols)
+  return margin + c * (cardW + gap), startY + r * (cardH + gapY), cardW, cardH
+end
 
 local function isInsideRect(px, py, rx, ry, rw, rh)
   return px >= rx and px <= rx + rw and py >= ry and py <= ry + rh
@@ -5977,6 +6099,21 @@ local function drawMenu()
   love.graphics.setColor(0.98, 0.92, 0.72)
   love.graphics.printf("La pulpería", shx + 30, shy + shh / 2 - 8, shw - 36, "center")
 
+  -- Botón del Bestiario (debajo de La pulpería)
+  local bbx, bby, bbw, bbh = menuBestiaryButtonRect()
+  local bbHover = (not game.realMobile) and isInsideRect(mx, my, bbx, bby, bbw, bbh)
+  love.graphics.setColor(0.08, 0.06, 0.12, 0.82)
+  love.graphics.rectangle("fill", bbx, bby, bbw, bbh, 8, 8)
+  love.graphics.setColor(0.78, 0.55, 0.95, bbHover and 0.95 or 0.6)
+  love.graphics.rectangle("line", bbx, bby, bbw, bbh, 8, 8)
+  love.graphics.setColor(0.70, 0.50, 0.85)   -- librito
+  love.graphics.rectangle("fill", bbx + 11, bby + bbh / 2 - 8, 14, 16, 2, 2)
+  love.graphics.setColor(0.90, 0.80, 0.98)
+  love.graphics.line(bbx + 18, bby + bbh / 2 - 8, bbx + 18, bby + bbh / 2 + 8)
+  love.graphics.setFont(game.fonts.small)
+  love.graphics.setColor(0.94, 0.88, 0.98)
+  love.graphics.printf("Bestiario", bbx + 30, bby + bbh / 2 - 8, bbw - 36, "center")
+
   -- Botón de Ajustes (engranaje) en la esquina superior derecha del menú
   local gx, gy, gw, gh = menuGearRect()
   local gmx, gmy = toVirtual(love.mouse.getPosition())
@@ -6157,6 +6294,110 @@ local function drawPulperia()
   love.graphics.rectangle("line", qx, qy, qw, qh, 9, 9)
   love.graphics.setFont(game.fonts.small)
   love.graphics.setColor(0.86, 0.94, 0.90)
+  love.graphics.printf("< Pa'l menú", qx, qy + qh / 2 - 8, qw, "center")
+end
+
+-- Tajada 4: Bestiario — fichas de folklore que se desbloquean al derrotar al espanto.
+local BESTIARY_LORE = {
+  larva = "Sanguijuela de pesadilla: se arrastra, excava bajo tierra y emerge a morderte.",
+  bestia = "Fiera peluda de monte que no para de perseguirte y escupe su miedo de lejos.",
+  arana = "Arañota veloz que corre por las paredes del sueño. No la pierdas de vista.",
+  espectro = "Alma llorona que guarda distancia y te lanza su lamento helado.",
+  ojo = "Ojo flotante que todo lo ve; su mirada te clava el culillo.",
+  fauces = "Pura boca y dientes. Lento, pero si te alcanza te da una mordida arrecha.",
+  golem = "Mole de piedra del inframundo. Aguanta plomo y pega como un camión.",
+  candileja = "Ánima en candela que vaga echando chispas; al caer revienta en fuego. ¡Apártate!",
+  rebullon = "Pájaro de mal agüero: al morir se desdobla en dos crías. Mátalo rápido.",
+  ensalmadora = "Curandera del más allá que sana a los otros espantos. Bájala de primero.",
+}
+
+-- Lista ordenada: espantos (con cuentico) y luego los 6 jefes (reusan su nombre y lore).
+local function bestiaryList()
+  local list = {}
+  for _, ty in ipairs(ENEMY_TYPES) do
+    list[#list + 1] = { key = ty.key, name = ty.name or ty.key, lore = BESTIARY_LORE[ty.key] or "", boss = false }
+  end
+  for _, b in ipairs(VENEZUELAN_BOSSES) do
+    list[#list + 1] = { key = b.id, name = b.name, lore = b.lore or b.subtitle or "", boss = true }
+  end
+  return list
+end
+
+local function openBestiary()
+  game.state = "bestiary"
+  game.uiCooldown = 0.15
+end
+
+local function drawBestiary()
+  local width, height = screenDims()
+  local t = game.menuTime or 0
+  local mx, my = toVirtual(love.mouse.getPosition())
+
+  for y = 0, height, 4 do
+    local f = y / height
+    love.graphics.setColor(0.03 + f * 0.02, 0.04 + f * 0.02, 0.06 + f * 0.02)
+    love.graphics.rectangle("fill", 0, y, width, 4)
+  end
+  if game.menuStars then
+    for _, s in ipairs(game.menuStars) do
+      local a = 0.18 + 0.5 * (0.5 + 0.5 * math.sin(t * s.speed + s.phase))
+      love.graphics.setColor(0.9, 0.95, 1.0, a)
+      love.graphics.circle("fill", s.x * width, s.y * height, s.size)
+    end
+  end
+
+  local list = bestiaryList()
+  local unlocked = 0
+  for _, e in ipairs(list) do
+    if Save.data.bestiary and Save.data.bestiary[e.key] then unlocked = unlocked + 1 end
+  end
+
+  love.graphics.setFont(game.fonts.hero or game.fonts.title)
+  local ty = math.floor(height * 0.055)
+  love.graphics.setColor(0.01, 0.02, 0.03, 0.9)
+  love.graphics.printf("BESTIARIO", 2, ty + 2, width, "center")
+  love.graphics.setColor(0.86, 0.72, 0.98)
+  love.graphics.printf("BESTIARIO", 0, ty, width, "center")
+  love.graphics.setFont(game.fonts.small)
+  love.graphics.setColor(0.85, 0.88, 0.95)
+  love.graphics.printf("Derrotá a cada espanto pa' llenar su ficha  —  " .. unlocked .. "/" .. #list, 0, ty + 38, width, "center")
+
+  for i, e in ipairs(list) do
+    local rx, ry, rw, rh = bestiaryCardRect(i)
+    local got = Save.data.bestiary and Save.data.bestiary[e.key]
+    if got then
+      love.graphics.setColor(e.boss and 0.16 or 0.10, 0.09, e.boss and 0.18 or 0.13, 0.92)
+    else
+      love.graphics.setColor(0.06, 0.06, 0.08, 0.85)
+    end
+    love.graphics.rectangle("fill", rx, ry, rw, rh, 10, 10)
+    love.graphics.setColor(got and 0.55 or 0.22, got and 0.45 or 0.22, got and 0.70 or 0.26, 0.6)
+    love.graphics.rectangle("line", rx, ry, rw, rh, 10, 10)
+    if got then
+      love.graphics.setFont(game.fonts.button or game.fonts.small)
+      love.graphics.setColor(e.boss and 1.0 or 0.92, e.boss and 0.80 or 0.88, e.boss and 0.35 or 0.95)
+      love.graphics.printf(e.name, rx + 8, ry + 8, rw - 16, "left")
+      love.graphics.setFont(game.fonts.small)
+      love.graphics.setColor(0.80, 0.82, 0.88)
+      love.graphics.printf(e.lore, rx + 8, ry + 34, rw - 16, "left")
+    else
+      love.graphics.setFont(game.fonts.hero or game.fonts.title)
+      love.graphics.setColor(0.45, 0.45, 0.52, 0.8)
+      love.graphics.printf("???", rx, ry + rh / 2 - 22, rw, "center")
+      love.graphics.setFont(game.fonts.small)
+      love.graphics.setColor(0.55, 0.55, 0.62, 0.7)
+      love.graphics.printf("Derrótalo pa' saber", rx + 8, ry + rh - 24, rw - 16, "center")
+    end
+  end
+
+  local qx, qy, qw, qh = bestiaryBackRect()
+  local qhov = (not game.realMobile) and isInsideRect(mx, my, qx, qy, qw, qh)
+  love.graphics.setColor(0.10, 0.08, 0.14, 0.8)
+  love.graphics.rectangle("fill", qx, qy, qw, qh, 9, 9)
+  love.graphics.setColor(0.6, 0.45, 0.75, qhov and 0.95 or 0.55)
+  love.graphics.rectangle("line", qx, qy, qw, qh, 9, 9)
+  love.graphics.setFont(game.fonts.small)
+  love.graphics.setColor(0.90, 0.86, 0.95)
   love.graphics.printf("< Pa'l menú", qx, qy + qh / 2 - 8, qw, "center")
 end
 
@@ -7058,6 +7299,8 @@ function love.draw()
     drawDifficulty()
   elseif game.state == "pulperia" then
     drawPulperia()
+  elseif game.state == "bestiary" then
+    drawBestiary()
   elseif game.state == "settings" and game.settingsReturn == "menu" then
     drawMenu()
     drawSettings()
@@ -7128,6 +7371,7 @@ function love.keypressed(key)
     elseif game.state == "abilities" then game.state = "paused"; game.uiCooldown = 0.2
     elseif game.state == "difficulty" then game.state = "menu"
     elseif game.state == "pulperia" then game.state = "menu"
+    elseif game.state == "bestiary" then game.state = "menu"
     elseif game.state == "settings" then persistSettings(); game.state = game.settingsReturn or "menu"
     else love.event.quit() end
   end
@@ -7144,6 +7388,8 @@ function love.mousepressed(x, y, button)
     if isInsideRect(x, y, gx, gy, gw, gh) then openSettings("menu"); return end
     local shx, shy, shw, shh = menuShopButtonRect()
     if isInsideRect(x, y, shx, shy, shw, shh) then openPulperia(); return end
+    local bbx, bby, bbw, bbh = menuBestiaryButtonRect()
+    if isInsideRect(x, y, bbx, bby, bbw, bbh) then openBestiary(); return end
     local btnX, btnY, btnW, btnH = menuPlayButtonRect()
     if isInsideRect(x, y, btnX, btnY, btnW, btnH) then
       openDifficulty()
@@ -7169,6 +7415,11 @@ function love.mousepressed(x, y, button)
         return
       end
     end
+    return
+  elseif game.state == "bestiary" and button == 1 then
+    if (game.uiCooldown or 0) > 0 then return end
+    local qx, qy, qw, qh = bestiaryBackRect()
+    if isInsideRect(x, y, qx, qy, qw, qh) then game.state = "menu" end
     return
   elseif (game.state == "paused" or game.state == "settings" or game.state == "abilities") and button == 1 then
     handleOverlayPress(x, y)
@@ -7249,6 +7500,8 @@ function love.touchpressed(id, x, y)
     if isInsideRect(screenX, screenY, gx, gy, gw, gh) then openSettings("menu"); return end
     local shx, shy, shw, shh = menuShopButtonRect()
     if isInsideRect(screenX, screenY, shx, shy, shw, shh) then openPulperia(); return end
+    local bbx, bby, bbw, bbh = menuBestiaryButtonRect()
+    if isInsideRect(screenX, screenY, bbx, bby, bbw, bbh) then openBestiary(); return end
     local btnX, btnY, btnW, btnH = menuPlayButtonRect()
     if isInsideRect(screenX, screenY, btnX, btnY, btnW, btnH) then
       openDifficulty()
@@ -7274,6 +7527,11 @@ function love.touchpressed(id, x, y)
         return
       end
     end
+    return
+  elseif game.state == "bestiary" then
+    if (game.uiCooldown or 0) > 0 then return end
+    local qx, qy, qw, qh = bestiaryBackRect()
+    if isInsideRect(screenX, screenY, qx, qy, qw, qh) then game.state = "menu" end
     return
   elseif game.state == "paused" or game.state == "settings" or game.state == "abilities" then
     handleOverlayPress(screenX, screenY)
