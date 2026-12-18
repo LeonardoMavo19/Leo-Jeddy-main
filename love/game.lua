@@ -891,6 +891,8 @@ local function resetGame()
     reloadInterval = 0.85,
     reloadTimer = 0,
     bossSkills = {},
+    abilityUses = {},          -- usos por habilidad en esta partida
+    abilityEvolved = {},       -- habilidades ya evolucionadas (por partida)
     emptyPouchFlash = 0,
     silbonWhistleTimer = 5.0,
     lloronaTimer = 8.0,
@@ -1235,70 +1237,100 @@ end
 local function fireAbility(def)
   local player, g = game.player, game
   local key = def.key
-  if def.key == "silbon" then
+  -- Maestría: cuenta los usos y evoluciona al 5º (si tiene la pasiva del jefe).
+  player.abilityUses = player.abilityUses or {}
+  player.abilityEvolved = player.abilityEvolved or {}
+  player.abilityUses[key] = (player.abilityUses[key] or 0) + 1
+  if not player.abilityEvolved[key] and player.abilityUses[key] >= 5
+     and player.bossSkills and player.bossSkills["boss_" .. key] then
+    player.abilityEvolved[key] = true
+    addFloatingText("¡" .. def.name .. " EVOLUCIONÓ!", player.x, player.y - 65, { 1.0, 0.85, 0.30 })
+  end
+  local evo = player.abilityEvolved[key]
+
+  if key == "silbon" then
     Audio.playSfx("boss_silbon", 0.9)
-    addFloatingText("¡SILBIDO DEL SILBÓN!", player.x, player.y - 45, def.color)
-    table.insert(g.bossEffects, { kind = "player_silbon_whistle", x = player.x, y = player.y, radius = 20, maxRadius = 320, life = 1.3 })
+    addFloatingText(evo and "¡SILBIDO INFERNAL!" or "¡SILBIDO DEL SILBÓN!", player.x, player.y - 45, def.color)
+    local R = evo and 460 or 320
+    table.insert(g.bossEffects, { kind = "player_silbon_whistle", x = player.x, y = player.y, radius = 20, maxRadius = R, life = 1.3 })
+    if evo then g.fear = math.max(0, g.fear - 12) end
     for _, enemy in ipairs(g.enemies) do
-      if length(player.x - enemy.x, player.y - enemy.y) < 320 then
-        enemy.stunTimer = 2.5
-        enemy.hp = (enemy.hp or 1) - 2
+      if length(player.x - enemy.x, player.y - enemy.y) < R then
+        enemy.stunTimer = evo and 4.5 or 2.5
+        enemy.hp = (enemy.hp or 1) - (evo and 6 or 2)
         enemy.hitFlash = 0.25
       end
     end
-  elseif def.key == "llorona" then
+  elseif key == "llorona" then
     Audio.playSfx("boss_llorona", 0.9)
-    g.fear = math.max(0, g.fear - 30)
+    g.fear = math.max(0, g.fear - (evo and 48 or 30))
     g.screenShake = 0.35
-    addFloatingText("¡ALARIDO DE LA LLORONA!", player.x, player.y - 45, def.color)
-    table.insert(g.bossEffects, { kind = "player_llorona_tsunami", x = player.x, y = player.y, radius = 25, maxRadius = 260, life = 1.0 })
+    addFloatingText(evo and "¡LLANTO DESGARRADOR!" or "¡ALARIDO DE LA LLORONA!", player.x, player.y - 45, def.color)
+    local R = evo and 360 or 260
+    local kb = evo and 230 or 140
+    table.insert(g.bossEffects, { kind = "player_llorona_tsunami", x = player.x, y = player.y, radius = 25, maxRadius = R, life = 1.0 })
     for _, enemy in ipairs(g.enemies) do
       local d = length(player.x - enemy.x, player.y - enemy.y)
-      if d < 260 then
+      if d < R then
         local nx, ny = (enemy.x - player.x) / (d > 0 and d or 1), (enemy.y - player.y) / (d > 0 and d or 1)
-        enemy.x = clamp(enemy.x + nx * 140, 20, g.worldWidth - 20)
-        enemy.y = clamp(enemy.y + ny * 140, 40, g.worldHeight - 20)
-        enemy.hp = (enemy.hp or 1) - 2
+        enemy.x = clamp(enemy.x + nx * kb, 20, g.worldWidth - 20)
+        enemy.y = clamp(enemy.y + ny * kb, 40, g.worldHeight - 20)
+        enemy.hp = (enemy.hp or 1) - (evo and 6 or 2)
         enemy.hitFlash = 0.25
       end
     end
   elseif key == "cabron" then
     Audio.playSfx("boss_cambiaformas", 0.9)
     g.screenShake = 0.4
-    addFloatingText("¡GARRAS DEL CAMBIAFORMAS!", player.x, player.y - 45, def.color)
+    addFloatingText(evo and "¡FURIA DE LA BESTIA!" or "¡GARRAS DEL CAMBIAFORMAS!", player.x, player.y - 45, def.color)
+    local R = evo and 290 or 190
+    local kb = evo and 210 or 120
     table.insert(g.bossEffects, { kind = "claw_slash", x = player.x, y = player.y, radius = 10, maxRadius = 10, life = 0.5 })
-    table.insert(g.bossEffects, { kind = "ability_burst", color = def.color, x = player.x, y = player.y, radius = 20, maxRadius = 190, life = 0.7 })
+    table.insert(g.bossEffects, { kind = "ability_burst", color = def.color, x = player.x, y = player.y, radius = 20, maxRadius = R, life = 0.7 })
     for _, enemy in ipairs(g.enemies) do
       local d = length(player.x - enemy.x, player.y - enemy.y)
-      if d < 190 then
+      if d < R then
         local nx, ny = (enemy.x - player.x) / (d > 0 and d or 1), (enemy.y - player.y) / (d > 0 and d or 1)
-        enemy.x = clamp(enemy.x + nx * 120, 20, g.worldWidth - 20)
-        enemy.y = clamp(enemy.y + ny * 120, 40, g.worldHeight - 20)
-        enemy.hp = (enemy.hp or 1) - 6
+        enemy.x = clamp(enemy.x + nx * kb, 20, g.worldWidth - 20)
+        enemy.y = clamp(enemy.y + ny * kb, 40, g.worldHeight - 20)
+        enemy.hp = (enemy.hp or 1) - (evo and 13 or 6)
         enemy.hitFlash = 0.3
       end
     end
   elseif key == "duendes" then
     Audio.playSfx("boss_duendes", 0.9)
-    g.fear = math.max(0, g.fear - 20)
-    addFloatingText("¡FORTUNA DUENDE!", player.x, player.y - 45, def.color)
+    g.fear = math.max(0, g.fear - (evo and 35 or 20))
+    addFloatingText(evo and "¡SALTO ENDIABLADO!" or "¡FORTUNA DUENDE!", player.x, player.y - 45, def.color)
     local ax, ay = g.aimInput.x, g.aimInput.y
     if ax * ax + ay * ay < 0.04 then ax, ay = player.facingX or 0, player.facingY or 1 end
     local m = length(ax, ay); if m > 0 then ax, ay = ax / m, ay / m end
+    local ox, oy = player.x, player.y
     table.insert(g.bossEffects, { kind = "duende_poof", x = player.x, y = player.y, radius = 18, maxRadius = 18, life = 0.5 })
-    player.x = clamp(player.x + ax * 130, 30, g.worldWidth - 30)
-    player.y = clamp(player.y + ay * 130, 50, g.worldHeight - 30)
+    player.x = clamp(player.x + ax * (evo and 210 or 130), 30, g.worldWidth - 30)
+    player.y = clamp(player.y + ay * (evo and 210 or 130), 50, g.worldHeight - 30)
     table.insert(g.bossEffects, { kind = "duende_poof", x = player.x, y = player.y, radius = 18, maxRadius = 18, life = 0.5 })
+    if evo then
+      -- deja un estallido que daña a quien queda en el punto de salida
+      table.insert(g.bossEffects, { kind = "ability_burst", color = def.color, x = ox, y = oy, radius = 16, maxRadius = 170, life = 0.6 })
+      for _, enemy in ipairs(g.enemies) do
+        if length(ox - enemy.x, oy - enemy.y) < 170 then
+          enemy.hp = (enemy.hp or 1) - 6
+          enemy.hitFlash = 0.3
+          enemy.stunTimer = math.max(enemy.stunTimer or 0, 1.0)
+        end
+      end
+    end
   elseif key == "animas" then
     Audio.playSfx("boss_animas", 0.9)
-    g.fear = math.max(0, g.fear - 15)
+    g.fear = math.max(0, g.fear - (evo and 40 or 15))
     g.screenShake = 0.3
-    addFloatingText("¡NOVA DE LAS ÁNIMAS!", player.x, player.y - 45, def.color)
-    table.insert(g.bossEffects, { kind = "player_animas_nova", x = player.x, y = player.y, radius = 30, maxRadius = 240, life = 0.9 })
+    addFloatingText(evo and "¡JUICIO DE LAS ÁNIMAS!" or "¡NOVA DE LAS ÁNIMAS!", player.x, player.y - 45, def.color)
+    local R = evo and 350 or 240
+    table.insert(g.bossEffects, { kind = "player_animas_nova", x = player.x, y = player.y, radius = 30, maxRadius = R, life = 0.9 })
     for _, enemy in ipairs(g.enemies) do
       local d = length(player.x - enemy.x, player.y - enemy.y)
-      if d < 240 then
-        enemy.hp = (enemy.hp or 1) - 5
+      if d < R then
+        enemy.hp = (enemy.hp or 1) - (evo and 11 or 5)
         enemy.hitFlash = 0.3
         local nx, ny = (enemy.x - player.x) / (d > 0 and d or 1), (enemy.y - player.y) / (d > 0 and d or 1)
         enemy.x = clamp(enemy.x + nx * 80, 20, g.worldWidth - 20)
@@ -1308,13 +1340,26 @@ local function fireAbility(def)
   elseif key == "brujas" then
     Audio.playSfx("boss_brujas", 0.9)
     g.screenShake = 0.25
-    addFloatingText("¡ESTRELLAS DEL AQUELARRE!", player.x, player.y - 45, def.color)
-    table.insert(g.bossEffects, { kind = "ability_burst", color = def.color, x = player.x, y = player.y, radius = 24, maxRadius = 300, life = 0.8 })
+    addFloatingText(evo and "¡AQUELARRE MAYOR!" or "¡ESTRELLAS DEL AQUELARRE!", player.x, player.y - 45, def.color)
+    local R = evo and 410 or 300
+    table.insert(g.bossEffects, { kind = "ability_burst", color = def.color, x = player.x, y = player.y, radius = 24, maxRadius = R, life = 0.8 })
     for _, enemy in ipairs(g.enemies) do
-      if length(player.x - enemy.x, player.y - enemy.y) < 300 then
-        enemy.hp = (enemy.hp or 1) - 5
+      if length(player.x - enemy.x, player.y - enemy.y) < R then
+        enemy.hp = (enemy.hp or 1) - (evo and 11 or 5)
         enemy.hitFlash = 0.3
-        enemy.stunTimer = math.max(enemy.stunTimer or 0, 1.2)
+        enemy.stunTimer = math.max(enemy.stunTimer or 0, evo and 2.6 or 1.2)
+      end
+    end
+    if evo then
+      -- estrellas arcanas extra que salen en todas direcciones
+      for si = 1, 6 do
+        local a = (si / 6) * math.pi * 2
+        table.insert(g.stones, {
+          x = player.x, y = player.y,
+          vx = math.cos(a) * 360, vy = math.sin(a) * 360,
+          radius = 9, pierce = 3, bounce = 2, isArcaneStar = true, hitEnemies = {},
+          rotation = love.math.random() * math.pi * 2, spin = 16,
+        })
       end
     end
   end
@@ -4615,6 +4660,14 @@ local function drawAbilityButtons()
       love.graphics.setLineWidth(ready and 2.6 or 1.8)
       love.graphics.circle("line", bx, by, br)
       love.graphics.setLineWidth(1)
+      -- Evolucionada: aro dorado palpitante alrededor del botón
+      if p.abilityEvolved and p.abilityEvolved[eq[i]] then
+        local gp = 0.6 + 0.4 * math.sin((game.elapsed or 0) * 5 + i)
+        love.graphics.setColor(1.0, 0.82, 0.25, 0.85 * gp)
+        love.graphics.setLineWidth(2.4)
+        love.graphics.circle("line", bx, by, br + 4)
+        love.graphics.setLineWidth(1)
+      end
     end
   end
 end
