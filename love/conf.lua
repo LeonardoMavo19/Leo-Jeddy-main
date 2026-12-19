@@ -9,7 +9,7 @@ function love.conf(t)
   t.window.minwidth = 480
   t.window.minheight = 320
   t.window.highdpi = true        -- usa la resolución nativa del dispositivo (nítido en móvil)
-  t.window.fullscreen = false    -- en Android/iOS la ventana ya es a pantalla completa
+  t.window.fullscreen = false    -- en móvil se activa pantalla completa inmersiva en love.load (setFullscreen)
   t.modules.touch = true
   t.modules.joystick = true
   -- NOTA (APK): la orientación horizontal se fija en el AndroidManifest.xml

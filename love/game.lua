@@ -7039,6 +7039,7 @@ function love.load()
   local osname = love.system and love.system.getOS() or "Unknown"
   game.realMobile = (osname == "Android" or osname == "iOS")  -- plataforma real
   game.isMobile = game.realMobile                             -- vista actual (F2 la alterna en PC)
+  if game.realMobile then love.window.setFullscreen(true, "desktop") end  -- pantalla completa inmersiva: oculta las barras de Android
   updateScale()
   game.fonts = {
     hero = love.graphics.newFont(34),
