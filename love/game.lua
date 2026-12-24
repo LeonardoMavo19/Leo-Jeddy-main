@@ -964,6 +964,8 @@ local function resetGame()
   game.moveInput.x, game.moveInput.y = 0, 0
   game.aimInput.x, game.aimInput.y = 0, 0
 
+  if game.groundImg then game.groundImg:release() end
+  game.groundImg = nil                                 -- se vuelve a hornear con el mapa nuevo
   game.groundMarks = {}
   for _ = 1, 420 do
     table.insert(game.groundMarks, {
@@ -2339,10 +2341,14 @@ local function pxDisc(cx, cy, r, cell)
   cell = cell or 3
   local x0 = math.floor((cx - r) / cell) * cell
   local y0 = math.floor((cy - r) / cell) * cell
-  for yy = y0, cy + r, cell do
-    for xx = x0, cx + r, cell do
-      local dx, dy = xx + cell / 2 - cx, yy + cell / 2 - cy
-      if dx * dx + dy * dy <= r * r then love.graphics.rectangle("fill", xx, yy, cell, cell) end
+  local ox = cx - cell / 2 - x0
+  for yy = y0, cy + r, cell do                       -- una franja por fila (no un rect por celda)
+    local dy = yy + cell / 2 - cy
+    local h2 = r * r - dy * dy
+    if h2 >= 0 then
+      local h = math.sqrt(h2)
+      local a, b = math.ceil((ox - h) / cell), math.floor((ox + h) / cell)
+      if b >= a then love.graphics.rectangle("fill", x0 + a * cell, yy, (b - a + 1) * cell, cell) end
     end
   end
 end
@@ -2351,21 +2357,50 @@ local function pxRing(cx, cy, r, cell, thick)
   cell = cell or 3; thick = thick or cell + 1
   local x0 = math.floor((cx - r) / cell) * cell
   local y0 = math.floor((cy - r) / cell) * cell
+  local ox = cx - cell / 2 - x0
+  local function span(yy, a, b)
+    if b >= a then love.graphics.rectangle("fill", x0 + a * cell, yy, (b - a + 1) * cell, cell) end
+  end
   for yy = y0, cy + r, cell do
-    for xx = x0, cx + r, cell do
-      local dx, dy = xx + cell / 2 - cx, yy + cell / 2 - cy
-      local d = dx * dx + dy * dy
-      if d <= r * r and d >= (r - thick) * (r - thick) then love.graphics.rectangle("fill", xx, yy, cell, cell) end
+    local dy = yy + cell / 2 - cy
+    local h2 = r * r - dy * dy
+    if h2 >= 0 then
+      local h = math.sqrt(h2)
+      local a, b = math.ceil((ox - h) / cell), math.floor((ox + h) / cell)
+      local i2 = (r - thick) * (r - thick) - dy * dy
+      if i2 <= 0 then
+        span(yy, a, b)
+      else
+        local i = math.sqrt(i2)
+        span(yy, a, math.floor((ox - i) / cell))
+        span(yy, math.ceil((ox + i) / cell), b)
+      end
     end
   end
 end
 
-local function drawTree(tree)
-  local scale, x, y = tree.scale, tree.x, tree.y
-  local seed = tree.seed or (x * 0.13 + y * 0.07)
-  local t = game.elapsed or 0
-  local sway = math.sin(t * 0.6 + seed) * 1.3 * scale          -- balanceo suave de la copa
-  local cx = x + sway
+-- Pinta fn() UNA vez en una imagen (1 px por unidad) para no redibujarla cada cuadro.
+-- Se pasa a Image porque Android puede vaciar los Canvas al volver de segundo plano.
+-- El resultado lleva alfa premultiplicado: dibujar con setBlendMode("alpha", "premultiplied").
+local function bakeImage(w, h, ox, oy, fn)
+  local cv = love.graphics.newCanvas(math.ceil(w), math.ceil(h), { dpiscale = 1 })
+  love.graphics.push("all")
+  love.graphics.setCanvas(cv)
+  love.graphics.origin()
+  love.graphics.setScissor()
+  love.graphics.setBlendMode("alpha")
+  love.graphics.clear(0, 0, 0, 0)
+  love.graphics.translate(ox, oy)
+  fn()
+  love.graphics.pop()
+  local img = love.graphics.newImage(cv:newImageData())
+  img:setFilter("nearest", "nearest")
+  cv:release()
+  return img
+end
+
+local function paintTrunk(scale)
+  local x, y, cx = 0, 0, 0
 
   -- Sombra nocturna profunda sobre el suelo
   love.graphics.setColor(0.010, 0.026, 0.022, 0.62)
@@ -2398,6 +2433,10 @@ local function drawTree(tree)
   love.graphics.setLineWidth(1)
   love.graphics.circle("fill", x + 2.5 * scale, y - 17 * scale, 1.5 * scale)  -- nudo
 
+end
+
+local function paintCanopy(scale, seed)
+  local y, cx = 0, 0
   -- Follaje: masa densa con borde irregular (grumos de pino), en capas de tono
   local function clump(ox, oy, r, c)
     love.graphics.setColor(c[1], c[2], c[3])
@@ -2443,6 +2482,24 @@ local function drawTree(tree)
   love.graphics.setColor(0.46, 0.62, 0.54, 0.55)
   pxDisc(cx - 8 * scale, y - 67 * scale, 1.5 * scale, 2)
   pxDisc(cx - 13 * scale, y - 58 * scale, 1.3 * scale, 2)
+end
+
+-- El tronco y la copa se hornean una vez por árbol; la copa se balancea al dibujarla.
+local function drawTree(tree)
+  local scale = tree.scale
+  local seed = tree.seed or (tree.x * 0.13 + tree.y * 0.07)
+  local ox, oy = math.ceil(40 * scale) + 4, math.ceil(94 * scale) + 4
+  if not tree.trunkImg then
+    local w, h = ox * 2, oy + math.ceil(8 * scale) + 4
+    tree.trunkImg = bakeImage(w, h, ox, oy, function() paintTrunk(scale) end)
+    tree.canopyImg = bakeImage(w, h, ox, oy, function() paintCanopy(scale, seed) end)
+  end
+  local sway = math.sin((game.elapsed or 0) * 0.6 + seed) * 1.3 * scale
+  love.graphics.setColor(1, 1, 1, 1)
+  love.graphics.setBlendMode("alpha", "premultiplied")
+  love.graphics.draw(tree.trunkImg, tree.x, tree.y, 0, 1, 1, ox, oy)
+  love.graphics.draw(tree.canopyImg, tree.x + sway, tree.y, 0, 1, 1, ox, oy)
+  love.graphics.setBlendMode("alpha")
 end
 
 local function drawStone(stone)
@@ -4302,9 +4359,8 @@ local function drawEnemy(enemy)
   if not enemy.isBoss then drawMiniHpBar(enemy) end
 end
 
-local function drawGround()
+local function paintGround()
   local ww, wh = game.worldWidth, game.worldHeight
-  local t = game.elapsed or 0
 
   -- Bosque nocturno profundo (verde abeto / medianoche) con degradado vertical
   for y = 0, wh, 40 do
@@ -4350,7 +4406,7 @@ local function drawGround()
     end
   end
 
-  -- Decoración detallada (rocas, raíces, hongos luminosos, flores pálidas)
+  -- Decoración que no se mueve (rocas, raíces)
   for _, d in ipairs(game.groundDecor or {}) do
     if d.kind == "rock" then
       love.graphics.setColor(0.02, 0.03, 0.03, 0.5)
@@ -4365,7 +4421,30 @@ local function drawGround()
       love.graphics.setLineWidth(2)
       love.graphics.line(d.x - dx, d.y - dy, d.x, d.y, d.x + dx * 0.7, d.y + dy * 0.7 - 4)
       love.graphics.setLineWidth(1)
-    elseif d.kind == "mushroom" then
+    end
+  end
+end
+
+local function drawGround()
+  local ww, wh = game.worldWidth, game.worldHeight
+  local t = game.elapsed or 0
+
+  -- Suelo estático: se hornea una vez por partida (resetGame lo descarta).
+  -- Si el dispositivo no admite una textura tan grande, se pinta en vivo.
+  if game.groundImg == nil then
+    local ok, img = pcall(bakeImage, ww, wh + 40, 0, 0, paintGround)
+    game.groundImg = ok and img or false
+  end
+  if game.groundImg then
+    love.graphics.setColor(1, 1, 1, 1)
+    love.graphics.draw(game.groundImg, 0, 0)
+  else
+    paintGround()
+  end
+
+  -- Decoración animada (hongos luminosos, flores pálidas)
+  for _, d in ipairs(game.groundDecor or {}) do
+    if d.kind == "mushroom" then
       local sway = math.sin(t * 1.3 + d.seed) * 1.2
       love.graphics.setColor(0.02, 0.03, 0.03, 0.5)
       love.graphics.ellipse("fill", d.x, d.y + 1, 4, 1.6)
@@ -5752,11 +5831,12 @@ local function drawMenu()
   local PX = 3
   local pcw, pch = math.ceil(width / PX), math.ceil(height / PX)
   if not game.menuPxCanvas or game.menuPxCanvas:getWidth() ~= pcw or game.menuPxCanvas:getHeight() ~= pch then
-    game.menuPxCanvas = love.graphics.newCanvas(pcw, pch); game.menuPxCanvas:setFilter("nearest", "nearest")
+    game.menuPxCanvas = love.graphics.newCanvas(pcw, pch, { dpiscale = 1 }); game.menuPxCanvas:setFilter("nearest", "nearest")
   end
   love.graphics.setCanvas(game.menuPxCanvas)
   love.graphics.clear(0, 0, 0, 0)
   love.graphics.push()
+  love.graphics.origin()                               -- sin esto hereda game.scale y no llena la pantalla
   love.graphics.scale(1 / PX)
 
   -- 1. Fondo degradado de noche profunda (cielo a bosque)
@@ -5875,9 +5955,13 @@ local function drawMenu()
   love.graphics.rectangle("fill", 0, groundY + 25, width, height - groundY - 25)
 
   -- Pinos enmarcando el horizonte en primer plano
-  drawTree({ x = 45, y = groundY + 25, scale = 1.35 })
-  drawTree({ x = width - 45, y = groundY + 25, scale = 1.35 })
-  drawTree({ x = width - 120, y = groundY + 18, scale = 1.0 })
+  if not game.menuTrees or game.menuTrees.w ~= width then
+    game.menuTrees = { w = width,
+      { x = 45, y = groundY + 25, scale = 1.35 },
+      { x = width - 45, y = groundY + 25, scale = 1.35 },
+      { x = width - 120, y = groundY + 18, scale = 1.0 } }
+  end
+  for _, tr in ipairs(game.menuTrees) do drawTree(tr) end
 
   -- Briznas de hierba iluminadas
   love.graphics.setColor(0.10, 0.18, 0.14, 0.5)
@@ -7154,7 +7238,7 @@ end
 local ICON_PF = 2
 local function drawUpgradeIconPx(id, cx, cy, col)
   if not game.iconCv then
-    game.iconCv = love.graphics.newCanvas(48, 48)
+    game.iconCv = love.graphics.newCanvas(48, 48, { dpiscale = 1 })
     game.iconCv:setFilter("nearest", "nearest")
   end
   local cv = game.iconCv
