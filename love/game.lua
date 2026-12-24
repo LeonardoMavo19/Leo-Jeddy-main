@@ -35,7 +35,7 @@ local BOSS_LEGENDARY_SKILLS = {
     category = "HABILIDAD DE JEFE",
     icon = "[GARRAS]",
     color = { 1.00, 0.35, 0.28 },
-    desc = "Habilidad activa: toca su botón para lanzar un zarpazo carmesí que hiere con fuerza y empuja a los enemigos cercanos. Recarga: 10s.",
+    desc = "Habilidad activa: toca su botón para transformarte en bestia y embestir en línea, atropellando y dañando a todo lo que cruzas. Recarga: 10s.",
     apply = function(player, game)
       player.bossSkills = player.bossSkills or {}
       player.bossSkills["boss_cabron"] = true
@@ -61,7 +61,7 @@ local BOSS_LEGENDARY_SKILLS = {
     category = "HABILIDAD DE JEFE",
     icon = "[CIRIO]",
     color = { 0.88, 0.94, 0.98 },
-    desc = "Habilidad activa: toca su botón para liberar una nova bendita que quema a los enemigos a tu alrededor y baja el miedo. Recarga: 9s.",
+    desc = "Habilidad activa: toca su botón para encender un cirio bendito que orbita a tu alrededor unos segundos, quemando a todo lo que toca. Recarga: 9s.",
     apply = function(player, game)
       player.bossSkills = player.bossSkills or {}
       player.bossSkills["boss_animas"] = true
@@ -751,6 +751,7 @@ local function pickEnemyType()
 end
 
 local function spawnEnemy()
+  if game.tutorial and game.tutorial.step < 3 then return end   -- enemigos en pausa durante el tutorial
   if game.enemiesSpawned >= game.enemiesTotal then return end
   local isBossWave = (game.wave % 5 == 0)
   -- En oleada de jefe, el primer enemigo generado es el Jefe
@@ -814,9 +815,6 @@ local function startWave(waveNumber)
   game.enemiesDefeated = 0
   game.enemiesSpawned = 0
   game.waveBannerTimer = 3.6
-  if game.player then
-    game.player.animasReviveUsed = false
-  end
   local d = curDiff()
   local isBossWave = (game.wave % 5 == 0)
   if isBossWave then
@@ -836,6 +834,30 @@ local function startWave(waveNumber)
   end
   game.spawnTimer = 0.5
   if isBossWave then Audio.playBoss(game.currentBossData and game.currentBossData.id) else Audio.playSfx("waveStart", 0.6) end
+end
+
+local VICTORY_PANEL_AT = 9.0            -- segundo en que aparece el resumen (tras el video de ~5s)
+local VICTORY_LOCHA_BONUS = 500        -- bono gordo por terminar la campaña
+
+-- Final del juego: se llama al vencer al 6º jefe (oleada 30).
+local function triggerVictory()
+  game.victoryDone = true
+  game.state = "victory"
+  game.victory = { t = 0 }
+  if game.victoryVideo == nil then                 -- video del final (amanece y despierta)
+    local okv, vv = pcall(love.graphics.newVideo, "assets/victoria.ogv", { audio = true })
+    game.victoryVideo = (okv and vv) or false
+  end
+  -- marca los 6 espantos en el bestiario
+  if Save.data.bestiary then
+    for _, b in ipairs(VENEZUELAN_BOSSES) do if b.id then Save.data.bestiary[b.id] = true end end
+  end
+  -- recompensas de campaña
+  game.newRecord = (Save.recordRun and Save.recordRun(game.wave or 30, game.elapsed or 0)) or false
+  game.lochasGanadas = earnLochas() + VICTORY_LOCHA_BONUS
+  Save.data.lochas = (Save.data.lochas or 0) + VICTORY_LOCHA_BONUS
+  Save.write()
+  Audio.playSfx("upgrade", 1.0)
 end
 
 local function triggerWaveUpgrade()
@@ -911,11 +933,6 @@ local function resetGame()
     abilityUses = {},          -- usos por habilidad en esta partida
     abilityEvolved = {},       -- habilidades ya evolucionadas (por partida)
     emptyPouchFlash = 0,
-    silbonWhistleTimer = 5.0,
-    lloronaTimer = 8.0,
-    lloronaPanicCooldown = 0,
-    candleAngle = 0,
-    animasReviveUsed = false,
     abilityCD = { 0, 0, 0 },   -- recarga restante de cada slot (0 = lista)
     unlocked = {},             -- todas bloqueadas al empezar; se desbloquean venciendo jefes
     equipped = {},             -- hasta 3 habilidades activas (se equipan al desbloquear)
@@ -934,6 +951,8 @@ local function resetGame()
   game.screenShake = 0
   game.playerUpgrades = {}
   game.defeatedBossReward = nil
+  game.victoryDone = false       -- aún no se ha visto el final (los 6 espantos)
+  game.victory = nil
   game.lastBossData = nil
   game.gameOverAt = nil        -- reinicia la entrada "se agacha" del niño del miedo
   game.touches = {}
@@ -1050,6 +1069,7 @@ local function resetGame()
 
   startWave(1)
   game.state = "playing"
+  game.tutorial = (not Save.data.tutorialSeen) and { step = 1, t = 0 } or nil   -- tutorial la 1ª vez
 end
 
 local function fireFearShot(enemy)
@@ -1173,6 +1193,34 @@ end
 
 local function movePlayer(dt)
   local player = game.player
+  -- Embestida bestial del Cambiaformas: toma el control del movimiento
+  local bd = player.beastDash
+  if bd then
+    if (bd.morph or 0) > 0 then
+      bd.morph = bd.morph - dt            -- transformándose: quieto un instante
+      player.isMoving = false
+      return
+    end
+    bd.time = bd.time - dt
+    if bd.time <= 0 then player.beastDash = nil; return end
+    player.facingX, player.facingY = bd.dirX, bd.dirY
+    player.isMoving = true
+    player.x = clamp(player.x + bd.dirX * bd.speed * dt, player.width / 2, game.worldWidth - player.width / 2)
+    player.y = clamp(player.y + bd.dirY * bd.speed * dt, player.height, game.worldHeight)
+    for _, enemy in ipairs(game.enemies) do
+      if not bd.hit[enemy] and length(player.x - enemy.x, player.y - enemy.y) < (bd.radius or 34) then
+        bd.hit[enemy] = true
+        enemy.hp = (enemy.hp or 1) - bd.dmg
+        enemy.hitFlash = 0.3
+        enemy.stunTimer = math.max(enemy.stunTimer or 0, 0.8)
+        local px, py = enemy.x - player.x, enemy.y - player.y
+        local d = length(px, py); d = d > 0 and d or 1
+        enemy.x = clamp(enemy.x + (px / d) * 55, 20, game.worldWidth - 20)
+        enemy.y = clamp(enemy.y + (py / d) * 55, 40, game.worldHeight - 20)
+      end
+    end
+    return
+  end
   local dx, dy = normalized(game.moveInput.x, game.moveInput.y)
   if dx ~= 0 or dy ~= 0 then
     player.facingX, player.facingY = dx, dy
@@ -1214,21 +1262,10 @@ end
 local function damagePlayerFear(amount, source)
   local player = game.player
   if not player then return end
-  local pSkills = player.bossSkills or {}
   local dmg = math.floor(amount * (player.fearResistance or 1.0) * curDiff().dmgMul)
   game.fear = math.min(100, game.fear + dmg)
   if game.fear >= 100 then
-    if pSkills["boss_animas"] and not player.animasReviveUsed then
-      player.animasReviveUsed = true
-      game.fear = 35
-      game.screenShake = 0.50
-      addFloatingText("¡EL CIRIO BENDITO ABSORBIO LA DERROTA!", player.x, player.y - 50, { 1.0, 0.92, 0.50 })
-      table.insert(game.bossEffects, { kind = "player_animas_nova", x = player.x, y = player.y, radius = 30, maxRadius = 380, life = 1.2 })
-      for _, e in ipairs(game.enemies) do
-        e.hp = (e.hp or 1) - 4
-        e.hitFlash = 0.3
-      end
-    elseif (player.metaRevives or 0) > (player.metaRevivesUsed or 0) then
+    if (player.metaRevives or 0) > (player.metaRevivesUsed or 0) then
       -- Segunda vida (perk de La pulpería): revive con medio tanque de culillo.
       player.metaRevivesUsed = (player.metaRevivesUsed or 0) + 1
       game.fear = 50
@@ -1299,21 +1336,22 @@ local function fireAbility(def)
   elseif key == "cabron" then
     Audio.playSfx("boss_cambiaformas", 0.9)
     g.screenShake = 0.4
-    addFloatingText(evo and "¡FURIA DE LA BESTIA!" or "¡GARRAS DEL CAMBIAFORMAS!", player.x, player.y - 45, def.color)
-    local R = evo and 290 or 190
-    local kb = evo and 210 or 120
-    table.insert(g.bossEffects, { kind = "claw_slash", x = player.x, y = player.y, radius = 10, maxRadius = 10, life = 0.5 })
-    table.insert(g.bossEffects, { kind = "ability_burst", color = def.color, x = player.x, y = player.y, radius = 20, maxRadius = R, life = 0.7 })
-    for _, enemy in ipairs(g.enemies) do
-      local d = length(player.x - enemy.x, player.y - enemy.y)
-      if d < R then
-        local nx, ny = (enemy.x - player.x) / (d > 0 and d or 1), (enemy.y - player.y) / (d > 0 and d or 1)
-        enemy.x = clamp(enemy.x + nx * kb, 20, g.worldWidth - 20)
-        enemy.y = clamp(enemy.y + ny * kb, 40, g.worldHeight - 20)
-        enemy.hp = (enemy.hp or 1) - (evo and 13 or 6)
-        enemy.hitFlash = 0.3
-      end
-    end
+    addFloatingText(evo and "¡BESTIA DESATADA!" or "¡BESTIA EMBISTE!", player.x, player.y - 45, def.color)
+    -- Transformación en bestia + embestida en línea (atropella y daña a todo lo que cruza)
+    local ax, ay = g.aimInput.x, g.aimInput.y
+    if ax * ax + ay * ay < 0.04 then ax, ay = player.facingX or 0, player.facingY or 1 end
+    local m = length(ax, ay); if m > 0 then ax, ay = ax / m, ay / m end
+    player.beastDash = {
+      dirX = ax, dirY = ay,
+      morph = 0.20,                 -- animación del niño volviéndose bestia
+      time = evo and 0.55 or 0.42,  -- duración de la embestida
+      speed = evo and 920 or 740,
+      dmg = evo and 15 or 8,
+      radius = evo and 42 or 34,
+      hit = {},
+      evo = evo,
+    }
+    table.insert(g.bossEffects, { kind = "ability_burst", color = def.color, x = player.x, y = player.y, radius = 8, maxRadius = 60, life = 0.35 })
   elseif key == "duendes" then
     Audio.playSfx("boss_duendes", 0.9)
     g.fear = math.max(0, g.fear - (evo and 35 or 20))
@@ -1339,21 +1377,14 @@ local function fireAbility(def)
     end
   elseif key == "animas" then
     Audio.playSfx("boss_animas", 0.9)
-    g.fear = math.max(0, g.fear - (evo and 40 or 15))
-    g.screenShake = 0.3
-    addFloatingText(evo and "¡JUICIO DE LAS ÁNIMAS!" or "¡NOVA DE LAS ÁNIMAS!", player.x, player.y - 45, def.color)
-    local R = evo and 350 or 240
-    table.insert(g.bossEffects, { kind = "player_animas_nova", x = player.x, y = player.y, radius = 30, maxRadius = R, life = 0.9 })
-    for _, enemy in ipairs(g.enemies) do
-      local d = length(player.x - enemy.x, player.y - enemy.y)
-      if d < R then
-        enemy.hp = (enemy.hp or 1) - (evo and 11 or 5)
-        enemy.hitFlash = 0.3
-        local nx, ny = (enemy.x - player.x) / (d > 0 and d or 1), (enemy.y - player.y) / (d > 0 and d or 1)
-        enemy.x = clamp(enemy.x + nx * 80, 20, g.worldWidth - 20)
-        enemy.y = clamp(enemy.y + ny * 80, 40, g.worldHeight - 20)
-      end
-    end
+    addFloatingText(evo and "¡CIRIO DEL JUICIO!" or "¡CIRIO DE LAS ÁNIMAS!", player.x, player.y - 45, def.color)
+    g.fear = math.max(0, g.fear - (evo and 20 or 8))
+    -- Cirio bendito orbitante: gira unos segundos y quema todo lo que toca
+    player.candle = {
+      time = evo and 9 or 6,
+      angle = (player.candle and player.candle.angle) or 0,
+      evo = evo,
+    }
   elseif key == "brujas" then
     Audio.playSfx("boss_brujas", 0.9)
     g.screenShake = 0.25
@@ -1876,7 +1907,32 @@ local function updateVenezuelanBoss(enemy, dt)
   end
 end
 
+-- ====== TUTORIAL contextual (solo la primera partida) ======
+local function finishTutorial()
+  if not game.tutorial then return end
+  game.tutorial = nil
+  Save.data.tutorialSeen = true
+  Save.write()
+end
+
+local function updateTutorial(dt)
+  local tut = game.tutorial
+  if not tut then return end
+  tut.t = (tut.t or 0) + dt
+  if tut.step == 1 then                                 -- aprende a moverse
+    if length(game.moveInput.x, game.moveInput.y) > 0.25 then
+      tut.moveT = (tut.moveT or 0) + dt
+      if tut.moveT > 0.6 then tut.step = 2; tut.t = 0 end
+    end
+  elseif tut.step == 2 then                             -- aprende a lanzar
+    if tut.shotFired then tut.step = 3; tut.t = 0 end
+  elseif tut.step == 3 then                             -- nota del miedo, luego a jugar
+    if tut.t > 3.2 then finishTutorial() end
+  end
+end
+
 local function updateGame(dt)
+  if game.tutorial then updateTutorial(dt) end
   updateKeyboardInput()
   movePlayer(dt)
   game.elapsed = game.elapsed + dt
@@ -1910,7 +1966,6 @@ local function updateGame(dt)
   -- HABILIDADES: recarga de las activas (botón) + pasivas desbloqueadas
   -- =========================================================================
   local player = game.player
-  local pSkills = player.bossSkills or {}
 
   -- Habilidades activas (Silbón / Llorona / Nova): se disparan con botón, aquí solo bajan la recarga
   if player.abilityCD then
@@ -1919,51 +1974,32 @@ local function updateGame(dt)
     end
   end
 
-  -- 3. HABILIDAD DEL CAMBIAFORMAS: Huellas de fuego al correr
-  if pSkills["boss_cabron"] and player.isMoving then
-    player.beastFlameTimer = (player.beastFlameTimer or 0) + dt
-    if player.beastFlameTimer >= 0.18 then
-      player.beastFlameTimer = 0
-      table.insert(game.groundFlames, {
-        x = player.x + (love.math.random() - 0.5) * 12,
-        y = player.y + (love.math.random() - 0.5) * 8,
-        life = 2.0,
-      })
-    end
-  end
-
-  -- 4. HABILIDAD DE LAS ÁNIMAS: Cirio bendito orbitante que quema monstruos cercanos
-  if pSkills["boss_animas"] then
-    player.candleAngle = (player.candleAngle or 0) + dt * 3.2
-    local cx = player.x + math.cos(player.candleAngle) * 65
-    local cy = player.y + math.sin(player.candleAngle) * 65
-    for _, enemy in ipairs(game.enemies) do
-      local distC = length(cx - enemy.x, cy - enemy.y)
-      if distC < 30 then
-        enemy.hp = (enemy.hp or 1) - (4 * dt)
-        enemy.hitFlash = 0.12
-        local cDx, cDy = (enemy.x - cx) / (distC > 0 and distC or 1), (enemy.y - cy) / (distC > 0 and distC or 1)
-        enemy.x = clamp(enemy.x + cDx * 40 * dt, 20, game.worldWidth - 20)
-        enemy.y = clamp(enemy.y + cDy * 40 * dt, 40, game.worldHeight - 20)
+  -- Cirio de las Ánimas (habilidad activa): orbita unos segundos y quema lo que toca
+  if player.candle then
+    player.candle.time = player.candle.time - dt
+    if player.candle.time <= 0 then
+      player.candle = nil
+    else
+      local evo = player.candle.evo
+      local reach = evo and 78 or 65
+      local hitR = evo and 36 or 30
+      local dps = evo and 7 or 4
+      player.candle.angle = (player.candle.angle or 0) + dt * 3.4
+      local cx = player.x + math.cos(player.candle.angle) * reach
+      local cy = player.y + math.sin(player.candle.angle) * reach
+      for _, enemy in ipairs(game.enemies) do
+        local distC = length(cx - enemy.x, cy - enemy.y)
+        if distC < hitR then
+          enemy.hp = (enemy.hp or 1) - (dps * dt)
+          enemy.hitFlash = 0.12
+          local cDx, cDy = (enemy.x - cx) / (distC > 0 and distC or 1), (enemy.y - cy) / (distC > 0 and distC or 1)
+          enemy.x = clamp(enemy.x + cDx * 45 * dt, 20, game.worldWidth - 20)
+          enemy.y = clamp(enemy.y + cDy * 45 * dt, 40, game.worldHeight - 20)
+        end
       end
     end
   end
 
-  -- Actualizar llamas en el suelo dejadas por las garras del Cambiaformas
-  for fi = #(game.groundFlames or {}), 1, -1 do
-    local fl = game.groundFlames[fi]
-    fl.life = fl.life - dt
-    for _, enemy in ipairs(game.enemies) do
-      local dF = length(fl.x - enemy.x, fl.y - enemy.y)
-      if dF < 22 then
-        enemy.hp = (enemy.hp or 1) - (2.5 * dt)
-        enemy.hitFlash = 0.08
-      end
-    end
-    if fl.life <= 0 then
-      table.remove(game.groundFlames, fi)
-    end
-  end
 
   -- Actualizar textos flotantes
   for ti = #(game.floatingTexts or {}), 1, -1 do
@@ -2061,8 +2097,7 @@ local function updateGame(dt)
         local spread = 0.22
         local startAngle = baseAngle - (count - 1) * spread / 2
 
-        local hasBeastClaws = player.bossSkills and player.bossSkills["boss_cabron"]
-
+        if game.tutorial then game.tutorial.shotFired = true end
         for i = 1, count do
           local angle = (count == 1) and baseAngle or (startAngle + (i - 1) * spread)
           table.insert(game.stones, {
@@ -2070,35 +2105,15 @@ local function updateGame(dt)
             y = player.y,
             vx = math.cos(angle) * speed,
             vy = math.sin(angle) * speed,
-            radius = (player.stoneRadius or 7) * (hasBeastClaws and 1.35 or 1.0),
-            pierce = (player.stonePierce or 1) + (hasBeastClaws and 2 or 0),
+            radius = player.stoneRadius or 7,
+            pierce = player.stonePierce or 1,
             bounce = player.stoneBounce or 0,
-            isBeastClaw = hasBeastClaws,
             hitEnemies = {},
             rotation = love.math.random() * math.pi * 2,
             spin = (love.math.random() > 0.5 and 1 or -1) * (10 + love.math.random() * 8),
           })
         end
 
-        -- Habilidad de Las Brujas: 2 estrellas arcanas moradas
-        if player.bossSkills and player.bossSkills["boss_brujas"] then
-          for si = 1, 2 do
-            local sAngle = baseAngle + (si == 1 and 0.42 or -0.42)
-            table.insert(game.stones, {
-              x = player.x,
-              y = player.y,
-              vx = math.cos(sAngle) * (speed * 0.95),
-              vy = math.sin(sAngle) * (speed * 0.95),
-              radius = 8,
-              pierce = 2,
-              bounce = 2,
-              isArcaneStar = true,
-              hitEnemies = {},
-              rotation = love.math.random() * math.pi * 2,
-              spin = 14,
-            })
-          end
-        end
 
         game.stoneCooldown = player.fireCooldown or 0.38
       else
@@ -2138,18 +2153,7 @@ local function updateGame(dt)
       -- Caducidad: ningún proyectil se queda flotando para siempre
       table.remove(game.fearShots, index)
     elseif overlapsCircleRect(shot.x, shot.y, shot.radius, playerLeft, playerTop, playerWidth, playerHeight) then
-      -- 4. Habilidad de Duendes: Evasion y Teletransporte de emergencia
-      local pSkills = game.player.bossSkills or {}
-      if pSkills["boss_duendes"] and love.math.random() < 0.40 then
-        addFloatingText("✦ ¡EVASION DUENDE! ✦", game.player.x, game.player.y - 30, { 0.48, 0.95, 0.45 })
-        table.insert(game.bossEffects, { kind = "duende_poof", x = game.player.x, y = game.player.y, life = 0.6 })
-        local angle = love.math.random() * math.pi * 2
-        game.player.x = clamp(game.player.x + math.cos(angle) * 115, 30, game.worldWidth - 30)
-        game.player.y = clamp(game.player.y + math.sin(angle) * 115, 50, game.worldHeight - 30)
-        table.insert(game.bossEffects, { kind = "duende_poof", x = game.player.x, y = game.player.y, life = 0.6 })
-      else
-        damagePlayerFear(20, shot)
-      end
+      damagePlayerFear(20, shot)
       table.remove(game.fearShots, index)
     elseif shot.x < 0 or shot.x > game.worldWidth or shot.y < 0 or shot.y > game.worldHeight then
       table.remove(game.fearShots, index)
@@ -2258,15 +2262,6 @@ local function updateGame(dt)
           life = 20,
         })
       end
-      -- Suerte de los duendes
-      if game.player.bossSkills and game.player.bossSkills["boss_duendes"] and love.math.random() < 0.40 then
-        table.insert(game.droppedPebbles, {
-          x = defeated.x,
-          y = defeated.y,
-          isGold = true,
-          life = 15,
-        })
-      end
       -- Tajada 4: mañas al morir
       if defeated.explodes then
         game.screenShake = math.max(game.screenShake or 0, 0.3)
@@ -2307,7 +2302,12 @@ local function updateGame(dt)
       table.remove(game.enemies, hitEnemyIndex)
       game.enemiesDefeated = game.enemiesDefeated + 1
       if game.enemiesDefeated >= game.enemiesTotal and #game.enemies == 0 then
-        triggerWaveUpgrade()
+        if game.currentBossData and not game.victoryDone
+           and math.floor((game.wave or 0) / 5) >= #VENEZUELAN_BOSSES then
+          triggerVictory()                 -- venciste a los 6 espantos: ¡el final!
+        else
+          triggerWaveUpgrade()
+        end
       end
     elseif stone.x < 0 or stone.x > game.worldWidth or stone.y < 0 or stone.y > game.worldHeight then
       table.remove(game.stones, index)
@@ -2319,6 +2319,45 @@ local function cameraOffset()
   local width, height = screenDims()
   return clamp(game.player.x - width / 2, 0, math.max(0, game.worldWidth - width)),
     clamp(game.player.y - height / 2, 0, math.max(0, game.worldHeight - height))
+end
+
+-- Helpers pixel-art (marco duro, disco y anillo de bloques). Definidos aquí arriba
+-- para que todo el dibujo del mundo y las pantallas que siguen puedan usarlos.
+local function pxFrame(x, y, w, h, fill, border, hi)
+  x, y, w, h = math.floor(x), math.floor(y), math.floor(w), math.floor(h)
+  love.graphics.setColor(border)
+  love.graphics.rectangle("fill", x, y, w, h)
+  love.graphics.setColor(fill)
+  love.graphics.rectangle("fill", x + 2, y + 2, w - 4, h - 4)
+  if hi then
+    love.graphics.setColor(hi)
+    love.graphics.rectangle("fill", x + 2, y + 2, w - 4, 2)
+  end
+end
+
+local function pxDisc(cx, cy, r, cell)
+  cell = cell or 3
+  local x0 = math.floor((cx - r) / cell) * cell
+  local y0 = math.floor((cy - r) / cell) * cell
+  for yy = y0, cy + r, cell do
+    for xx = x0, cx + r, cell do
+      local dx, dy = xx + cell / 2 - cx, yy + cell / 2 - cy
+      if dx * dx + dy * dy <= r * r then love.graphics.rectangle("fill", xx, yy, cell, cell) end
+    end
+  end
+end
+
+local function pxRing(cx, cy, r, cell, thick)
+  cell = cell or 3; thick = thick or cell + 1
+  local x0 = math.floor((cx - r) / cell) * cell
+  local y0 = math.floor((cy - r) / cell) * cell
+  for yy = y0, cy + r, cell do
+    for xx = x0, cx + r, cell do
+      local dx, dy = xx + cell / 2 - cx, yy + cell / 2 - cy
+      local d = dx * dx + dy * dy
+      if d <= r * r and d >= (r - thick) * (r - thick) then love.graphics.rectangle("fill", xx, yy, cell, cell) end
+    end
+  end
 end
 
 local function drawTree(tree)
@@ -2362,7 +2401,7 @@ local function drawTree(tree)
   -- Follaje: masa densa con borde irregular (grumos de pino), en capas de tono
   local function clump(ox, oy, r, c)
     love.graphics.setColor(c[1], c[2], c[3])
-    love.graphics.circle("fill", cx + ox * scale, y + oy * scale, r * scale)
+    pxDisc(cx + ox * scale, y + oy * scale, r * scale, 3)
   end
   local shad = { 0.020, 0.052, 0.041 }      -- sombra profunda (más oscura = más contraste)
   local base = { 0.044, 0.098, 0.077 }
@@ -2385,8 +2424,8 @@ local function drawTree(tree)
   clump(-16, -48, 6, lit); clump(2, -64, 7, lit); clump(-9, -52, 5, lit)
   -- huecos oscuros interiores (dan profundidad)
   love.graphics.setColor(shad[1], shad[2], shad[3], 0.7)
-  love.graphics.circle("fill", cx + 7 * scale, y - 44 * scale, 4 * scale)
-  love.graphics.circle("fill", cx - 10 * scale, y - 38 * scale, 3 * scale)
+  pxDisc(cx + 7 * scale, y - 44 * scale, 4 * scale, 3)
+  pxDisc(cx - 10 * scale, y - 38 * scale, 3 * scale, 3)
 
   -- Ramitas secas que asoman por encima de la copa (toque tenebroso)
   love.graphics.setColor(0.055, 0.045, 0.040, 0.9)
@@ -2398,12 +2437,12 @@ local function drawTree(tree)
 
   -- Destellos de luna en el borde superior-izquierdo (volumen y brillo)
   love.graphics.setColor(0.32, 0.50, 0.44, 0.78)
-  love.graphics.circle("fill", cx - 10 * scale, y - 64 * scale, 3.2 * scale)
-  love.graphics.circle("fill", cx - 15 * scale, y - 54 * scale, 2.4 * scale)
-  love.graphics.circle("fill", cx - 4 * scale, y - 66 * scale, 2.2 * scale)
+  pxDisc(cx - 10 * scale, y - 64 * scale, 3.2 * scale, 2)
+  pxDisc(cx - 15 * scale, y - 54 * scale, 2.4 * scale, 2)
+  pxDisc(cx - 4 * scale, y - 66 * scale, 2.2 * scale, 2)
   love.graphics.setColor(0.46, 0.62, 0.54, 0.55)
-  love.graphics.circle("fill", cx - 8 * scale, y - 67 * scale, 1.5 * scale)
-  love.graphics.circle("fill", cx - 13 * scale, y - 58 * scale, 1.3 * scale)
+  pxDisc(cx - 8 * scale, y - 67 * scale, 1.5 * scale, 2)
+  pxDisc(cx - 13 * scale, y - 58 * scale, 1.3 * scale, 2)
 end
 
 local function drawStone(stone)
@@ -2414,7 +2453,7 @@ local function drawStone(stone)
     local angle = math.atan2(stone.vy, stone.vx)
     love.graphics.rotate(angle)
     love.graphics.setColor(1.0, 0.25, 0.10, 0.38)
-    love.graphics.circle("fill", 0, 0, stone.radius * 1.8)
+    pxDisc(0, 0, stone.radius * 1.8, 3)
     love.graphics.setColor(1.0, 0.15, 0.12)
     love.graphics.polygon("fill", -14, -10, 16, -6, -8, -3)
     love.graphics.polygon("fill", -16, 0, 18, 0, -10, 3)
@@ -2424,11 +2463,11 @@ local function drawStone(stone)
   elseif stone.isArcaneStar then
     love.graphics.rotate(stone.rotation or 0)
     love.graphics.setColor(0.85, 0.30, 1.0, 0.40)
-    love.graphics.circle("fill", 0, 0, 14)
+    pxDisc(0, 0, 14, 3)
     love.graphics.setColor(0.95, 0.60, 1.0)
     love.graphics.polygon("fill", 0, -12, 3, -3, 12, 0, 3, 3, 0, 12, -3, 3, -12, 0, -3, -3)
     love.graphics.setColor(1, 1, 1, 0.95)
-    love.graphics.circle("fill", 0, 0, 3)
+    pxDisc(0, 0, 3, 2)
   else
     love.graphics.rotate(stone.rotation or 0)
     local r = stone.radius
@@ -2485,87 +2524,87 @@ local function drawFearShot(shot)
   if sType == "silbon" then
     -- Proyectil de El Silbón: fragmento de hueso giratorio y estela de silbido dorada
     love.graphics.setColor(1, 0.85, 0.35, 0.3)
-    love.graphics.circle("fill", x - normX * 8, y - normY * 8, r * 0.8)
+    pxDisc(x - normX * 8, y - normY * 8, r * 0.8, 2)
     love.graphics.push()
     love.graphics.translate(x, y)
     love.graphics.rotate(t * 2.2)
     love.graphics.setColor(0.96, 0.94, 0.88)
-    love.graphics.rectangle("fill", -7, -2.5, 14, 5, 2, 2)
-    love.graphics.circle("fill", -7, -3, 3)
-    love.graphics.circle("fill", -7, 3, 3)
-    love.graphics.circle("fill", 7, -3, 3)
-    love.graphics.circle("fill", 7, 3, 3)
+    love.graphics.rectangle("fill", -7, -2.5, 14, 5)
+    pxDisc(-7, -3, 3, 2)
+    pxDisc(-7, 3, 3, 2)
+    pxDisc(7, -3, 3, 2)
+    pxDisc(7, 3, 3, 2)
     love.graphics.pop()
     return
 
   elseif sType == "llorona" then
     -- Proyectil de La Llorona: lágrima espectral cian con estela de agua luminosa
     love.graphics.setColor(0.30, 0.80, 1.0, 0.28)
-    love.graphics.circle("fill", x, y, r * 1.5)
+    pxDisc(x, y, r * 1.5, 2)
     love.graphics.setColor(0.55, 0.90, 1.0, 0.85)
-    love.graphics.circle("fill", x, y, r * 0.85)
+    pxDisc(x, y, r * 0.85, 2)
     love.graphics.setColor(1, 1, 1, 0.95)
-    love.graphics.circle("fill", x - normX * 3, y - normY * 3, r * 0.4)
+    pxDisc(x - normX * 3, y - normY * 3, r * 0.4, 2)
     return
 
   elseif sType == "cabron" then
     -- Proyectil de El Cabrón: tajo de fuego carmesí
     love.graphics.setColor(1.0, 0.25, 0.15, 0.35)
-    love.graphics.circle("fill", x, y, r * 1.5)
+    pxDisc(x, y, r * 1.5, 2)
     love.graphics.push()
     love.graphics.translate(x, y)
     love.graphics.rotate(math.atan2(dirY, dirX))
     love.graphics.setColor(1.0, 0.38, 0.20)
     love.graphics.polygon("fill", -13, -6, 12, 0, -13, 6)
     love.graphics.setColor(1.0, 0.88, 0.35)
-    love.graphics.circle("fill", 3, 0, 3)
+    pxDisc(3, 0, 3, 2)
     love.graphics.pop()
     return
 
   elseif sType == "duendes" then
     -- Proyectil de Los Duendes: moneda de oro giratoria y esporas verdes
     love.graphics.setColor(0.4, 0.92, 0.4, 0.32)
-    love.graphics.circle("fill", x - normX * 8, y - normY * 8, r * 0.75)
+    pxDisc(x - normX * 8, y - normY * 8, r * 0.75, 2)
     love.graphics.setColor(1.0, 0.85, 0.20, 0.95)
-    love.graphics.circle("fill", x, y, r * 0.8)
+    pxDisc(x, y, r * 0.8, 2)
     love.graphics.setColor(0.85, 0.65, 0.10)
-    love.graphics.circle("line", x, y, r * 0.8)
+    pxRing(x, y, r * 0.8, 2)
     love.graphics.setColor(1, 1, 0.8, 0.9)
-    love.graphics.circle("fill", x - 2, y - 2, r * 0.3)
+    pxDisc(x - 2, y - 2, r * 0.3, 2)
     return
 
   elseif sType == "animas" then
     -- Proyectil de Las Ánimas: cirio espectral con llama dorada
     love.graphics.setColor(1.0, 0.88, 0.40, 0.38)
-    love.graphics.circle("fill", x, y, r * 1.5)
+    pxDisc(x, y, r * 1.5, 2)
     love.graphics.setColor(1.0, 0.82, 0.25, 0.95)
-    love.graphics.circle("fill", x, y, r * 0.8)
+    pxDisc(x, y, r * 0.8, 2)
     love.graphics.setColor(1, 1, 1, 0.98)
-    love.graphics.circle("fill", x, y, r * 0.4)
+    pxDisc(x, y, r * 0.4, 2)
     return
 
   elseif sType == "brujas" then
     -- Proyectil de Las Brujas: estrella mágica púrpura de 4 puntas
     love.graphics.setColor(0.85, 0.35, 1.0, 0.35)
-    love.graphics.circle("fill", x, y, r * 1.5)
+    pxDisc(x, y, r * 1.5, 2)
     love.graphics.push()
     love.graphics.translate(x, y)
     love.graphics.rotate(t * 3)
     love.graphics.setColor(0.92, 0.60, 1.0, 0.95)
     love.graphics.polygon("fill", 0, -11, 3, -3, 11, 0, 3, 3, 0, 11, -3, 3, -11, 0, -3, -3)
     love.graphics.setColor(1, 1, 1, 0.9)
-    love.graphics.circle("fill", 0, 0, 2.5)
+    pxDisc(0, 0, 2.5, 2)
     love.graphics.pop()
     return
 
   elseif sType == "beast_spit" then
     -- BESTIA: escupitajo tóxico con estela de gotas, teñido con su color
     local c = shot.color or { 1.0, 0.5, 0.2 }
-    love.graphics.setColor(c[1], c[2], c[3], 0.28); love.graphics.circle("fill", x - normX * 7, y - normY * 7, r * 0.55)
-    love.graphics.setColor(c[1], c[2], c[3], 0.30); love.graphics.circle("fill", x, y, r * 1.6)
-    love.graphics.setColor(c[1], c[2], c[3], 0.96); love.graphics.circle("fill", x, y, r)
-    love.graphics.setColor(0.08, 0.04, 0.02, 0.8); love.graphics.circle("fill", x + normX * 1.5, y + normY * 1.5, r * 0.45)
-    love.graphics.setColor(1, 1, 1, 0.85); love.graphics.circle("fill", x - normX * 2.5, y - normY * 2.5, r * 0.35)
+    love.graphics.setColor(c[1], c[2], c[3], 0.28); pxDisc(x - normX * 7, y - normY * 7, r * 0.55, 2)
+    love.graphics.setColor(c[1], c[2], c[3], 0.30); pxDisc(x, y, r * 1.6, 2)
+    love.graphics.setColor(c[1], c[2], c[3], 0.96); pxDisc(x, y, r, 2)
+    love.graphics.setColor(0.08, 0.04, 0.02, 0.8); pxDisc(x + normX * 1.5, y + normY * 1.5, r * 0.45, 2)
+    love.graphics.setColor(1, 1, 1, 0.85); pxDisc(x - normX * 2.5, y - normY * 2.5, r * 0.35, 2)
     return
 
   elseif sType == "wraith_bolt" then
@@ -2574,14 +2613,14 @@ local function drawFearShot(shot)
     for i = 1, 3 do
       local o = i * r * 0.65
       love.graphics.setColor(c[1], c[2], c[3], 0.30 - i * 0.08)
-      love.graphics.circle("fill", x - normX * o, y - normY * o, r * (0.95 - i * 0.22))
+      pxDisc(x - normX * o, y - normY * o, r * (0.95 - i * 0.22), 2)
     end
-    love.graphics.setColor(c[1], c[2], c[3], 0.35); love.graphics.circle("fill", x, y, r * 1.5)
-    love.graphics.setColor(c[1], c[2], c[3], 0.92); love.graphics.circle("fill", x, y, r * 0.9)
+    love.graphics.setColor(c[1], c[2], c[3], 0.35); pxDisc(x, y, r * 1.5, 2)
+    love.graphics.setColor(c[1], c[2], c[3], 0.92); pxDisc(x, y, r * 0.9, 2)
     local ex = normX * r * 0.25
     love.graphics.setColor(0.02, 0.04, 0.06, 0.85)
-    love.graphics.circle("fill", x - normY * 2.6 + ex, y + normX * 2.6, r * 0.3)
-    love.graphics.circle("fill", x + normY * 2.6 + ex, y - normX * 2.6, r * 0.3)
+    pxDisc(x - normY * 2.6 + ex, y + normX * 2.6, r * 0.3, 2)
+    pxDisc(x + normY * 2.6 + ex, y - normX * 2.6, r * 0.3, 2)
     return
 
   elseif sType == "eye_beam" then
@@ -2590,7 +2629,7 @@ local function drawFearShot(shot)
     love.graphics.push(); love.graphics.translate(x, y); love.graphics.rotate(math.atan2(dirY, dirX))
     love.graphics.setColor(c[1], c[2], c[3], 0.30); love.graphics.ellipse("fill", -r * 0.6, 0, r * 2.6, r * 0.95)
     love.graphics.setColor(c[1], c[2], c[3], 0.95); love.graphics.ellipse("fill", 0, 0, r * 1.7, r * 0.55)
-    love.graphics.setColor(1, 1, 1, 0.92); love.graphics.circle("fill", r * 0.7, 0, r * 0.42)
+    love.graphics.setColor(1, 1, 1, 0.92); pxDisc(r * 0.7, 0, r * 0.42, 2)
     love.graphics.pop()
     return
   end
@@ -2604,25 +2643,25 @@ local function drawFearShot(shot)
     local trailY = y - normY * offset + perpY
     local alpha = 0.45 - i * 0.12
     love.graphics.setColor(0.65, 0.25, 0.95, alpha)
-    love.graphics.circle("fill", trailX, trailY, r * (0.85 - i * 0.2))
+    pxDisc(trailX, trailY, r * (0.85 - i * 0.2), 2)
     love.graphics.setColor(0.35, 0.05, 0.60, alpha * 0.8)
-    love.graphics.circle("fill", trailX, trailY, r * (0.55 - i * 0.15))
+    pxDisc(trailX, trailY, r * (0.55 - i * 0.15), 2)
   end
 
   -- Halo exterior pulsante de miedo (resplandor espectral)
   local pulse = 1 + math.sin(t * 1.2) * 0.15
   love.graphics.setColor(0.85, 0.35, 1.0, 0.35)
-  love.graphics.circle("fill", x, y, r * 1.45 * pulse)
+  pxDisc(x, y, r * 1.45 * pulse, 2)
   love.graphics.setColor(0.68, 0.18, 0.90, 0.6)
-  love.graphics.circle("fill", x, y, r * 1.15 * pulse)
+  pxDisc(x, y, r * 1.15 * pulse, 2)
 
   -- Manto de pesadilla
   love.graphics.setColor(0.45, 0.08, 0.70)
-  love.graphics.circle("fill", x, y, r)
+  pxDisc(x, y, r, 2)
 
   -- Núcleo abisal oscuro
   love.graphics.setColor(0.12, 0.02, 0.22, 0.95)
-  love.graphics.circle("fill", x, y, r * 0.65)
+  pxDisc(x, y, r * 0.65, 2)
 
   -- Ojos espectrales que miran hacia adelante
   local eyeOffX = normX * (r * 0.25)
@@ -2630,14 +2669,81 @@ local function drawFearShot(shot)
   local perpX, perpY = -normY * (r * 0.35), normX * (r * 0.35)
 
   love.graphics.setColor(1.0, 0.2, 0.3, 0.95)
-  love.graphics.circle("fill", x + eyeOffX + perpX, y + eyeOffY + perpY, 1.8)
-  love.graphics.circle("fill", x + eyeOffX - perpX, y + eyeOffY - perpY, 1.8)
+  pxDisc(x + eyeOffX + perpX, y + eyeOffY + perpY, 1.8, 2)
+  pxDisc(x + eyeOffX - perpX, y + eyeOffY - perpY, 1.8, 2)
   love.graphics.setColor(1.0, 0.9, 0.95)
-  love.graphics.circle("fill", x + eyeOffX + perpX + normX * 0.5, y + eyeOffY + perpY + normY * 0.5, 0.8)
-  love.graphics.circle("fill", x + eyeOffX - perpX + normX * 0.5, y + eyeOffY - perpY + normY * 0.5, 0.8)
+  pxDisc(x + eyeOffX + perpX + normX * 0.5, y + eyeOffY + perpY + normY * 0.5, 0.8, 2)
+  pxDisc(x + eyeOffX - perpX + normX * 0.5, y + eyeOffY - perpY + normY * 0.5, 0.8, 2)
 end
 
 local drawScaredBoy   -- (definido más abajo) niño del miedo agachado; se usa en la derrota
+
+-- Cambiaformas: dibuja la bestia (transformación + embestida), todo procedural
+local function drawBeast(player)
+  local bd = player.beastDash
+  local x, y = player.x, player.y
+  local morphing = (bd.morph or 0) > 0
+  local mp = morphing and clamp(1 - (bd.morph / 0.20), 0, 1) or 1
+  local flip = ((bd.dirX or 0) < -0.15) and -1 or 1
+  local img = game.beastSprite
+
+  -- Sombra de contacto
+  love.graphics.setColor(0.02, 0.05, 0.03, 0.5)
+  love.graphics.ellipse("fill", x, y - 1, 26, 8)
+
+  -- Estela de la embestida (cuando ya corre como bestia)
+  if not morphing and img then
+    local iw, ih = img:getWidth(), img:getHeight()
+    for i = 1, 3 do
+      love.graphics.setColor(0.6, 0.33, 0.14, 0.2 - i * 0.05)
+      love.graphics.draw(img, x - (bd.dirX or 0) * i * 11, y - (bd.dirY or 0) * i * 11, 0, flip * 2.0, 2.0, iw / 2, ih)
+    end
+  end
+
+  if morphing and mp < 0.45 and game.playerSprites then
+    -- Primera mitad: el niño se encoge, tiembla y se oscurece
+    local b = game.playerSprites.front
+    local iw = b:getWidth()
+    local jitter = math.sin((game.elapsed or 0) * 70) * (2 * mp)
+    local bs = 1.0 * (1 + mp * 0.25)
+    love.graphics.setColor(1 - mp * 0.55, 1 - mp * 0.65, 1 - mp * 0.65, 1)
+    love.graphics.draw(b, x + jitter, y, 0, flip * bs, bs, iw / 2, 57)
+  elseif img then
+    -- Bestia: en la 2a mitad del morph crece de golpe; ya corriendo, a tamaño pleno
+    local iw, ih = img:getWidth(), img:getHeight()
+    local grow = morphing and (0.65 + (mp - 0.45) / 0.55 * 0.35) or 1
+    local bs = 2.0 * grow
+    if not morphing then
+      -- Aura roja de "cargado" para distinguir al jugador del jefe enemigo
+      love.graphics.setBlendMode("add")
+      love.graphics.setColor(0.85, 0.28, 0.12, 0.16)
+      for _, o in ipairs({ { -2, 0 }, { 2, 0 }, { 0, -2 }, { 0, 2 } }) do
+        love.graphics.draw(img, x + o[1], y + o[2], 0, flip * bs, bs, iw / 2, ih)
+      end
+      love.graphics.setBlendMode("alpha")
+    end
+    love.graphics.setColor(1, 1, 1, 1)
+    love.graphics.draw(img, x, y, 0, flip * bs, bs, iw / 2, ih)
+  else
+    love.graphics.setColor(0.16, 0.13, 0.11)
+    love.graphics.ellipse("fill", x, y - 14, 24, 16)
+  end
+
+  -- Ráfaga de transformación (anillo rojo que estalla)
+  if morphing then
+    local r = 12 + mp * 40
+    love.graphics.setColor(0.9, 0.3, 0.16, 0.6 * (1 - mp))
+    love.graphics.setLineWidth(3)
+    love.graphics.circle("line", x, y - 20, r)
+    love.graphics.setLineWidth(1)
+    love.graphics.setColor(0.25, 0.12, 0.08, 0.6 * (1 - mp))
+    for i = 1, 8 do
+      local a = (i / 8) * math.pi * 2
+      love.graphics.line(x + math.cos(a) * r * 0.5, y - 20 + math.sin(a) * r * 0.5, x + math.cos(a) * r, y - 20 + math.sin(a) * r)
+    end
+  end
+  love.graphics.setColor(1, 1, 1, 1)
+end
 
 local function drawPlayer(player)
   local x, y = player.x, player.y
@@ -2645,6 +2751,11 @@ local function drawPlayer(player)
   -- aquí mismo en el campo (la cámara le hace zoom en drawWorld).
   if game.state == "gameover" then
     drawScaredBoy(x, y, 0.40)
+    return
+  end
+  -- Cambiaformas: durante la embestida se dibuja la bestia
+  if player.beastDash then
+    drawBeast(player)
     return
   end
   local s = player.scale or 0.72
@@ -3611,11 +3722,11 @@ local function drawMiniHpBar(enemy)
   local bx = enemy.x - w / 2
   local by = enemy.y - (enemy.height or 24) - 12
   love.graphics.setColor(0.05, 0.07, 0.09, 0.85)
-  love.graphics.rectangle("fill", bx, by, w, 4, 2, 2)
+  love.graphics.rectangle("fill", math.floor(bx), math.floor(by), math.floor(w), 4)
   local r, g, b = 0.95, 0.25, 0.28
   if pct > 0.6 then r, g, b = 0.70, 0.90, 0.40 elseif pct > 0.3 then r, g, b = 0.98, 0.80, 0.30 end
   love.graphics.setColor(r, g, b)
-  love.graphics.rectangle("fill", bx + 1, by + 1, (w - 2) * pct, 2, 1, 1)
+  love.graphics.rectangle("fill", math.floor(bx + 1), math.floor(by + 1), math.floor((w - 2) * pct), 2)
 end
 
 -- Monstruos tenebrosos, detallados y ANIMADOS (el que llama ya aplicó translate+scale).
@@ -4232,10 +4343,10 @@ local function drawGround()
       love.graphics.line(mark.x - 3, mark.y + 3, mark.x, mark.y - 3, mark.x + 4, mark.y + 2)
     elseif mark.kind == 3 then
       love.graphics.setColor(0.02, 0.035, 0.03, 0.55)
-      love.graphics.circle("fill", mark.x, mark.y, 3 + mark.shade * 5)
+      pxDisc(mark.x, mark.y, 3 + mark.shade * 5, 2)
     else
       love.graphics.setColor(0.18, 0.24, 0.26, 0.35)
-      love.graphics.circle("fill", mark.x, mark.y, 1.5)
+      pxDisc(mark.x, mark.y, 1.5, 2)
     end
   end
 
@@ -4245,9 +4356,9 @@ local function drawGround()
       love.graphics.setColor(0.02, 0.03, 0.03, 0.5)
       love.graphics.ellipse("fill", d.x, d.y + d.s * 0.5, d.s * 1.2, d.s * 0.5)   -- sombra
       love.graphics.setColor(0.16 + d.sh * 0.06, 0.20 + d.sh * 0.06, 0.22 + d.sh * 0.06)
-      love.graphics.ellipse("fill", d.x, d.y, d.s, d.s * 0.8)
+      pxDisc(d.x, d.y, d.s, 2)
       love.graphics.setColor(0.28, 0.33, 0.35, 0.7)
-      love.graphics.ellipse("fill", d.x - d.s * 0.3, d.y - d.s * 0.3, d.s * 0.4, d.s * 0.3)  -- brillo lunar
+      pxDisc(d.x - d.s * 0.3, d.y - d.s * 0.3, d.s * 0.4, 2)  -- brillo lunar
     elseif d.kind == "root" then
       love.graphics.setColor(0.04, 0.05, 0.04, 0.6)
       local dx, dy = math.cos(d.ang) * d.len, math.sin(d.ang) * d.len
@@ -4261,18 +4372,18 @@ local function drawGround()
       love.graphics.setColor(0.78, 0.80, 0.70)                     -- tallo pálido
       love.graphics.rectangle("fill", d.x - 1 + sway * 0.4, d.y - d.h, 2, d.h)
       love.graphics.setColor(0.30, 0.90, 0.55, 0.22)               -- resplandor
-      love.graphics.circle("fill", d.x + sway, d.y - d.h, 6)
+      pxDisc(d.x + sway, d.y - d.h, 6, 2)
       love.graphics.setColor(0.45, 0.95, 0.60)                     -- sombrero bioluminiscente
-      love.graphics.ellipse("fill", d.x + sway, d.y - d.h, 4, 2.6)
+      pxDisc(d.x + sway, d.y - d.h, 4, 2)
     elseif d.kind == "flower" then
       local glow = 0.5 + 0.5 * math.sin(t * 2.0 + d.seed)
       love.graphics.setColor(0.60, 0.70, 0.95, 0.5 + 0.3 * glow)
       for a = 0, 5 do
         local an = a * math.pi / 2.5
-        love.graphics.circle("fill", d.x + math.cos(an) * 2.2, d.y + math.sin(an) * 2.2, 1.3)
+        pxDisc(d.x + math.cos(an) * 2.2, d.y + math.sin(an) * 2.2, 1.3, 2)
       end
       love.graphics.setColor(0.95, 0.90, 0.55)
-      love.graphics.circle("fill", d.x, d.y, 1.3)
+      pxDisc(d.x, d.y, 1.3, 2)
     end
   end
 
@@ -4324,9 +4435,9 @@ local function drawWorld()
   -- Dibujar llamas en el suelo (Garras del Cambiaformas)
   for _, fl in ipairs(game.groundFlames or {}) do
     love.graphics.setColor(1.0, 0.40, 0.10, 0.45 * math.min(1.0, fl.life))
-    love.graphics.circle("fill", fl.x, fl.y, 14)
+    pxDisc(fl.x, fl.y, 14, 3)
     love.graphics.setColor(1.0, 0.85, 0.20, 0.85 * math.min(1.0, fl.life))
-    love.graphics.circle("fill", fl.x, fl.y, 6)
+    pxDisc(fl.x, fl.y, 6, 2)
   end
 
   -- Dibujar piedras sueltas y pepitas de oro en el suelo
@@ -4335,23 +4446,21 @@ local function drawWorld()
       -- Moneda de lochas del encopetado
       local r = 7 + math.sin((game.elapsed or 0) * 6) * 0.8
       love.graphics.setColor(1.0, 0.82, 0.18)
-      love.graphics.circle("fill", peb.x, peb.y, r)
+      pxDisc(peb.x, peb.y, r, 2)
       love.graphics.setColor(0.70, 0.50, 0.05)
-      love.graphics.setLineWidth(1.5)
-      love.graphics.circle("line", peb.x, peb.y, r)
-      love.graphics.setLineWidth(1)
+      pxRing(peb.x, peb.y, r, 2)
       love.graphics.setColor(1, 1, 1, 0.85)
-      love.graphics.circle("fill", peb.x - 2, peb.y - 2, 2)
+      pxDisc(peb.x - 2, peb.y - 2, 2, 2)
     elseif peb.isGold then
       -- Pepita de oro brillante
       love.graphics.setColor(1.0, 0.85, 0.20)
-      love.graphics.circle("fill", peb.x, peb.y, 6)
+      pxDisc(peb.x, peb.y, 6, 2)
       love.graphics.setColor(1, 1, 1, 0.8)
-      love.graphics.circle("fill", peb.x - 1.5, peb.y - 1.5, 2.2)
+      pxDisc(peb.x - 1.5, peb.y - 1.5, 2.2, 2)
     else
       -- Guijarro de río
       love.graphics.setColor(0.65, 0.62, 0.58)
-      love.graphics.ellipse("fill", peb.x, peb.y, 5, 3.5)
+      pxDisc(peb.x, peb.y, 4, 2)
       love.graphics.setColor(0.85, 0.82, 0.78)
       love.graphics.points(peb.x - 1, peb.y - 1)
     end
@@ -4362,8 +4471,8 @@ local function drawWorld()
     love.graphics.setColor(0.95, 0.25, 0.20)
     love.graphics.arc("fill", tr.x, tr.y, 8, math.pi, math.pi * 2)
     love.graphics.setColor(1, 1, 1)
-    love.graphics.circle("fill", tr.x - 3, tr.y - 4, 1.4)
-    love.graphics.circle("fill", tr.x + 3, tr.y - 4, 1.4)
+    pxDisc(tr.x - 3, tr.y - 4, 1.4, 2)
+    pxDisc(tr.x + 3, tr.y - 4, 1.4, 2)
   end
 
   -- Dibujar efectos expansivos (Silbato, Alarido de Llorona, Nova de Ánimas, etc.)
@@ -4449,17 +4558,16 @@ local function drawWorld()
     end
   end
 
-  -- Dibujar Cirio Santo Orbitante si tiene la habilidad de Las Ánimas
-  if game.player.bossSkills and game.player.bossSkills["boss_animas"] then
-    local cx = game.player.x + math.cos(game.player.candleAngle or 0) * 65
-    local cy = game.player.y + math.sin(game.player.candleAngle or 0) * 65
-    -- Halo de luz del cirio
+
+  -- Cirio de las Ánimas (habilidad activa): vela encendida que orbita al jugador
+  if game.player and game.player.candle then
+    local reach = game.player.candle.evo and 78 or 65
+    local cx = game.player.x + math.cos(game.player.candle.angle or 0) * reach
+    local cy = game.player.y + math.sin(game.player.candle.angle or 0) * reach
     love.graphics.setColor(1.0, 0.88, 0.35, 0.28)
     love.graphics.circle("fill", cx, cy, 32)
-    -- Cirio de cera blanca
     love.graphics.setColor(0.95, 0.92, 0.85)
     love.graphics.rectangle("fill", cx - 2.5, cy - 8, 5, 14, 1, 1)
-    -- Llama dorada viva
     love.graphics.setColor(1.0, 0.85, 0.20)
     love.graphics.polygon("fill", cx - 2.5, cy - 8, cx + 2.5, cy - 8, cx, cy - 18)
     love.graphics.setColor(1.0, 1.0, 0.8)
@@ -4516,11 +4624,11 @@ end
 
 local function drawJoystick(x, y, radius, inputX, inputY, color)
   love.graphics.setColor(color[1], color[2], color[3], 0.35)
-  love.graphics.circle("fill", x, y, radius)
-  love.graphics.setColor(1, 1, 1, 0.18)
-  love.graphics.circle("line", x, y, radius)
-  love.graphics.setColor(0.92, 0.96, 0.96, 0.88)
-  love.graphics.circle("fill", x + inputX * radius * 0.66, y + inputY * radius * 0.66, radius * 0.31)
+  pxDisc(x, y, radius, 4)
+  love.graphics.setColor(1, 1, 1, 0.20)
+  pxRing(x, y, radius, 4, 4)
+  love.graphics.setColor(0.92, 0.96, 0.96, 0.9)
+  pxDisc(x + inputX * radius * 0.66, y + inputY * radius * 0.66, radius * 0.31, 3)
 end
 
 local function drawMinimap()
@@ -4535,7 +4643,7 @@ local function drawMinimap()
 
   -- Cabecera del minimapa
   love.graphics.setColor(0.05, 0.10, 0.12, 0.92)
-  love.graphics.rectangle("fill", mapX, 16, mapW, headH, 6, 6)
+  love.graphics.rectangle("fill", mapX, 16, mapW, headH)
   love.graphics.setFont(game.fonts.small)
   love.graphics.setColor(0.55, 0.85, 0.92, 0.9)
   love.graphics.print("MAPA", mapX + 7, 17)
@@ -4546,7 +4654,7 @@ local function drawMinimap()
 
   -- Cuerpo del mapa
   love.graphics.setColor(0.03, 0.06, 0.08, 0.78)
-  love.graphics.rectangle("fill", mapX, mapY, mapW, mapH, 6, 6)
+  love.graphics.rectangle("fill", mapX, mapY, mapW, mapH)
 
   -- Rejilla tenue
   love.graphics.setColor(0.20, 0.42, 0.48, 0.10)
@@ -4557,15 +4665,15 @@ local function drawMinimap()
   local scaleY = mapH / game.worldHeight
 
   -- Árboles
-  love.graphics.setColor(0.22, 0.42, 0.26, 0.5)
+  love.graphics.setColor(0.22, 0.42, 0.26, 0.6)
   for _, tree in ipairs(game.trees) do
-    love.graphics.circle("fill", mapX + tree.x * scaleX, mapY + tree.y * scaleY, 1.6)
+    love.graphics.rectangle("fill", math.floor(mapX + tree.x * scaleX), math.floor(mapY + tree.y * scaleY), 2, 2)
   end
   -- Pepitas de oro visibles en el mapa
   for _, peb in ipairs(game.droppedPebbles or {}) do
     if peb.isGold then
       love.graphics.setColor(1.0, 0.85, 0.25, 0.9)
-      love.graphics.circle("fill", mapX + peb.x * scaleX, mapY + peb.y * scaleY, 1.4)
+      love.graphics.rectangle("fill", math.floor(mapX + peb.x * scaleX), math.floor(mapY + peb.y * scaleY), 2, 2)
     end
   end
 
@@ -4585,17 +4693,15 @@ local function drawMinimap()
       local pulse = 0.6 + 0.4 * math.sin(t * 5)
       local bc = enemy.color or { 1.0, 0.35, 0.40 }
       love.graphics.setColor(bc[1], bc[2], bc[3], 0.30 * pulse)
-      love.graphics.circle("fill", ex, ey, 7)
+      love.graphics.rectangle("fill", math.floor(ex) - 6, math.floor(ey) - 6, 12, 12)
       love.graphics.setColor(1.0, 0.85, 0.30, 0.95)
       local r = 4.2
       love.graphics.polygon("fill", ex, ey - r, ex + r, ey, ex, ey + r, ex - r, ey)
       love.graphics.setColor(bc[1], bc[2], bc[3], 1.0)
       love.graphics.polygon("fill", ex, ey - r * 0.6, ex + r * 0.6, ey, ex, ey + r * 0.6, ex - r * 0.6, ey)
     else
-      love.graphics.setColor(1, 0.32, 0.32, 0.25)
-      love.graphics.circle("fill", ex, ey, 3.6)
       love.graphics.setColor(1, 0.36, 0.36, 0.92)
-      love.graphics.circle("fill", ex, ey, 2.1)
+      love.graphics.rectangle("fill", math.floor(ex) - 2, math.floor(ey) - 2, 4, 4)
     end
   end
 
@@ -4616,19 +4722,29 @@ local function drawMinimap()
     px - fx * 2.5 + px2 * 3, py - fy * 2.5 + py2 * 3,
     px - fx * 2.5 - px2 * 3, py - fy * 2.5 - py2 * 3)
   love.graphics.setColor(1, 1, 1, 0.95)
-  love.graphics.circle("fill", px, py, 1.1)
+  love.graphics.rectangle("fill", math.floor(px) - 1, math.floor(py) - 1, 2, 2)
 
   -- Borde del panel
-  love.graphics.setColor(0.35, 0.65, 0.78, 0.45)
-  love.graphics.rectangle("line", mapX, mapY, mapW, mapH, 6, 6)
+  love.graphics.setColor(0.35, 0.65, 0.78, 0.6)
+  love.graphics.setLineWidth(2)
+  love.graphics.rectangle("line", mapX, mapY, mapW, mapH)
+  love.graphics.setLineWidth(1)
 end
 
 -- Icono dibujado de cada habilidad (sin texto/fuentes raras)
 -- Cara minimalista de cada jefe (sin fuentes raras; escala con el radio r)
 local function drawBossFace(key, cx, cy, r, bright)
+  local f = bright and 1 or 0.42
+  local spr = game.faceSprites and game.faceSprites[key]
+  if spr then
+    love.graphics.setColor(f, f, f, 1)
+    local sc = r / 20
+    love.graphics.draw(spr, cx, cy, 0, sc, sc, 16, 16)
+    love.graphics.setColor(1, 1, 1, 1)
+    return
+  end
   local def = ABILITY_BY_KEY[key]
   local col = def and def.color or { 0.8, 0.8, 0.8 }
-  local f = bright and 1 or 0.42
   local function C(rr, gg, bb, aa) love.graphics.setColor(rr * f, gg * f, bb * f, aa or 1) end
   local s = r / 20
   local lw = math.max(1, 1.5 * s)
@@ -4746,11 +4862,11 @@ local function drawAbilityButtons()
       local remain = cd[i] or 0
       local ready = remain <= 0
       love.graphics.setColor(0.05, 0.07, 0.07, 0.85)
-      love.graphics.circle("fill", bx, by, br)
+      pxDisc(bx, by, br, 3)
       if ready then
         local pulse = 0.5 + 0.5 * math.sin((game.elapsed or 0) * 4 + i)
         love.graphics.setColor(def.color[1], def.color[2], def.color[3], 0.14 * pulse)
-        love.graphics.circle("fill", bx, by, br + 3)
+        pxDisc(bx, by, br + 3, 3)
       end
       drawBossFace(def.key, bx, by, br * 0.74, ready)
       if not ready then
@@ -4762,16 +4878,12 @@ local function drawAbilityButtons()
         love.graphics.printf(tostring(math.ceil(remain)), bx - br, by - 7, br * 2, "center")
       end
       love.graphics.setColor(def.color[1], def.color[2], def.color[3], ready and 0.95 or 0.45)
-      love.graphics.setLineWidth(ready and 2.6 or 1.8)
-      love.graphics.circle("line", bx, by, br)
-      love.graphics.setLineWidth(1)
+      pxRing(bx, by, br, 3, ready and 4 or 3)
       -- Evolucionada: aro dorado palpitante alrededor del botón
       if p.abilityEvolved and p.abilityEvolved[eq[i]] then
         local gp = 0.6 + 0.4 * math.sin((game.elapsed or 0) * 5 + i)
         love.graphics.setColor(1.0, 0.82, 0.25, 0.85 * gp)
-        love.graphics.setLineWidth(2.4)
-        love.graphics.circle("line", bx, by, br + 4)
-        love.graphics.setLineWidth(1)
+        pxRing(bx, by, br + 4, 3, 3)
       end
     end
   end
@@ -4804,7 +4916,7 @@ local function drawHud()
     local pY = barY - 14
 
     love.graphics.setColor(0.04, 0.06, 0.08, 0.95)
-    love.graphics.rectangle("fill", pX - 2, pY - 2, pSize + 4, pSize + 4, 6, 6)
+    love.graphics.rectangle("fill", math.floor(pX - 2), math.floor(pY - 2), pSize + 4, pSize + 4)
     if portraitImg then
       love.graphics.setColor(1, 1, 1, 1)
       local sx = pSize / portraitImg:getWidth()
@@ -4812,14 +4924,15 @@ local function drawHud()
       love.graphics.draw(portraitImg, pX, pY, 0, sx, sy)
     else
       love.graphics.setColor(bCol[1], bCol[2], bCol[3], 0.35)
-      love.graphics.rectangle("fill", pX, pY, pSize, pSize, 4, 4)
+      love.graphics.rectangle("fill", math.floor(pX), math.floor(pY), pSize, pSize)
       love.graphics.setFont(game.fonts.badge or game.fonts.small)
       love.graphics.setColor(1, 1, 1)
       love.graphics.printf("DURO", pX, pY + 14, pSize, "center")
     end
     love.graphics.setColor(bCol[1], bCol[2], bCol[3], 0.95)
-    love.graphics.setLineWidth(1.5)
-    love.graphics.rectangle("line", pX - 2, pY - 2, pSize + 4, pSize + 4, 6, 6)
+    love.graphics.setLineWidth(2)
+    love.graphics.rectangle("line", math.floor(pX - 2), math.floor(pY - 2), pSize + 4, pSize + 4)
+    love.graphics.setLineWidth(1)
 
     -- Nombre y subtítulo del Boss
     love.graphics.setFont(game.fonts.button)
@@ -4830,28 +4943,18 @@ local function drawHud()
     love.graphics.print(currentBoss.subtitle or "Leyenda Venezolana", barX + 175, barY - 17)
 
     -- Barra de salud
-    love.graphics.setColor(0.06, 0.08, 0.10, 0.92)
-    love.graphics.rectangle("fill", barX - 3, barY - 3, barW + 6, barH + 6, 6, 6)
-    love.graphics.setColor(0.20, 0.04, 0.07)
-    love.graphics.rectangle("fill", barX, barY, barW, barH, 4, 4)
+    pxFrame(barX - 3, barY - 3, barW + 6, barH + 6, { 0.20, 0.04, 0.07 }, { 0.85, 0.70, 0.30 })
     local hpPct = clamp(currentBoss.hp / currentBoss.maxHp, 0, 1)
     love.graphics.setColor(bCol[1], bCol[2], bCol[3])
-    love.graphics.rectangle("fill", barX, barY, barW * hpPct, barH, 4, 4)
-    love.graphics.setColor(1.0, 1.0, 1.0, 0.35)
-    love.graphics.rectangle("fill", barX, barY, barW * hpPct, barH * 0.42, 3, 3)
-    love.graphics.setColor(0.85, 0.70, 0.30)
-    love.graphics.rectangle("line", barX - 3, barY - 3, barW + 6, barH + 6, 6, 6)
+    love.graphics.rectangle("fill", math.floor(barX), math.floor(barY), math.floor(barW * hpPct), barH)
   else
     local tpW, tpX, tpY = 168, width / 2 - 84, 18
-    love.graphics.setColor(0.06, 0.09, 0.11, 0.85)
-    love.graphics.rectangle("fill", tpX, tpY, tpW, 42, 16, 16)
-    love.graphics.setColor(0.40, 0.70, 0.55, 0.40)
-    love.graphics.rectangle("line", tpX, tpY, tpW, 42, 16, 16)
+    pxFrame(tpX, tpY, tpW, 42, { 0.06, 0.09, 0.11, 0.9 }, { 0.40, 0.70, 0.55, 0.6 })
     -- Icono de reloj
     local ccx, ccy = tpX + 26, tpY + 21
     love.graphics.setColor(0.48, 0.90, 0.62, 0.9)
-    love.graphics.circle("line", ccx, ccy, 9)
-    love.graphics.setLineWidth(1.5)
+    pxRing(ccx, ccy, 9, 2, 2)
+    love.graphics.setLineWidth(2)
     love.graphics.line(ccx, ccy, ccx, ccy - 5)
     love.graphics.line(ccx, ccy, ccx + 4, ccy + 1)
     love.graphics.setLineWidth(1)
@@ -4864,36 +4967,27 @@ local function drawHud()
   local barWidth, barX = 220, width / 2 - 110
   local fearHi = (game.fear or 0) >= 75
   local fpulse = 0.5 + 0.5 * math.sin((game.elapsed or 0) * 6)
-  love.graphics.setColor(0.06, 0.09, 0.11, 0.85)
-  love.graphics.rectangle("fill", barX, 68, barWidth, 54, 10, 10)
-  if fearHi then
-    love.graphics.setColor(1.0, 0.35, 0.38, 0.35 + 0.45 * fpulse)
-    love.graphics.rectangle("line", barX, 68, barWidth, 54, 10, 10)
-  else
-    love.graphics.setColor(0.50, 0.40, 0.65, 0.35)
-    love.graphics.rectangle("line", barX, 68, barWidth, 54, 10, 10)
-  end
+  local fearBorder = fearHi and { 1.0, 0.35, 0.38, 0.4 + 0.45 * fpulse } or { 0.50, 0.40, 0.65, 0.5 }
+  pxFrame(barX, 68, barWidth, 54, { 0.06, 0.09, 0.11, 0.9 }, fearBorder)
   local fearColor = fearHi and { 1, 0.42, 0.42 } or { 0.81, 0.44, 1 }
   -- Icono de fantasma/miedo
   local gx, gy = barX + 20, 83
   love.graphics.setColor(fearColor[1], fearColor[2], fearColor[3], fearHi and (0.6 + 0.4 * fpulse) or 0.85)
-  love.graphics.arc("fill", gx, gy, 7, math.pi, 0)
-  love.graphics.rectangle("fill", gx - 7, gy, 14, 7)
+  pxDisc(gx, gy - 1, 7, 2)
+  love.graphics.rectangle("fill", gx - 7, gy - 1, 14, 8)
   for wv = 0, 2 do love.graphics.polygon("fill", gx - 7 + wv * 5, gy + 7, gx - 4 + wv * 5, gy + 4, gx - 2 + wv * 5, gy + 7) end
   love.graphics.setColor(0.05, 0.07, 0.09)
-  love.graphics.circle("fill", gx - 2.5, gy - 1, 1.3)
-  love.graphics.circle("fill", gx + 2.5, gy - 1, 1.3)
+  love.graphics.rectangle("fill", gx - 4, gy - 2, 2, 2)
+  love.graphics.rectangle("fill", gx + 2, gy - 2, 2, 2)
   love.graphics.setFont(game.fonts.hud)
   love.graphics.setColor(0.92, 0.96, 0.96)
   love.graphics.print("Culillo", barX + 34, 76)
   love.graphics.printf((game.fear or 0) .. "%", barX, 76, barWidth - 12, "right")
   -- Riel y relleno
   love.graphics.setColor(1, 1, 1, 0.14)
-  love.graphics.rectangle("fill", barX + 12, 99, barWidth - 24, 8, 4, 4)
+  love.graphics.rectangle("fill", barX + 12, 99, barWidth - 24, 8)
   love.graphics.setColor(fearColor[1], fearColor[2], fearColor[3])
-  love.graphics.rectangle("fill", barX + 12, 99, (barWidth - 24) * (game.fear or 0) / 100, 8, 4, 4)
-  love.graphics.setColor(1, 1, 1, 0.30)
-  love.graphics.rectangle("fill", barX + 12, 99, (barWidth - 24) * (game.fear or 0) / 100, 3, 3, 3)
+  love.graphics.rectangle("fill", barX + 12, 99, math.floor((barWidth - 24) * (game.fear or 0) / 100), 8)
   -- Marca de umbral de peligro (75%)
   love.graphics.setColor(1.0, 0.75, 0.30, 0.6)
   love.graphics.rectangle("fill", barX + 12 + (barWidth - 24) * 0.75, 97, 1.5, 12)
@@ -4907,11 +5001,7 @@ local function drawHud()
     game.player.emptyPouchFlash = game.player.emptyPouchFlash - (dt or 0.016)
   end
 
-  love.graphics.setColor(isFlash and { 0.30, 0.06, 0.10, 0.94 } or { 0.06, 0.09, 0.11, 0.88 })
-  love.graphics.rectangle("fill", barX, pouchY, barWidth, 38, 8, 8)
-  love.graphics.setColor(isFlash and { 1.0, 0.35, 0.35, 0.95 } or { 0.85, 0.72, 0.45, 0.65 })
-  love.graphics.setLineWidth(1)
-  love.graphics.rectangle("line", barX, pouchY, barWidth, 38, 8, 8)
+  pxFrame(barX, pouchY, barWidth, 38, isFlash and { 0.30, 0.06, 0.10, 0.94 } or { 0.06, 0.09, 0.11, 0.9 }, isFlash and { 1.0, 0.35, 0.35, 0.95 } or { 0.85, 0.72, 0.45, 0.65 })
 
   love.graphics.setFont(game.fonts.small)
   love.graphics.setColor(0.92, 0.92, 0.88)
@@ -4923,17 +5013,17 @@ local function drawHud()
     local ix = iconStartX + (ii - 1) * 16
     local iy = pouchY + 11
     if ii <= pStones then
-      love.graphics.setColor(0.96, 0.88, 0.68)
-      love.graphics.circle("fill", ix, iy, 5.5)
       love.graphics.setColor(0.55, 0.45, 0.30)
-      love.graphics.circle("line", ix, iy, 5.5)
-      love.graphics.setColor(1, 1, 1, 0.7)
-      love.graphics.circle("fill", ix - 1.5, iy - 1.5, 1.8)
+      love.graphics.rectangle("fill", ix - 5, iy - 5, 10, 10)
+      love.graphics.setColor(0.96, 0.88, 0.68)
+      love.graphics.rectangle("fill", ix - 4, iy - 4, 8, 8)
+      love.graphics.setColor(1, 1, 1, 0.8)
+      love.graphics.rectangle("fill", ix - 3, iy - 3, 3, 3)
     else
-      love.graphics.setColor(0.20, 0.25, 0.28, 0.45)
-      love.graphics.circle("fill", ix, iy, 4.5)
       love.graphics.setColor(0.40, 0.48, 0.50, 0.6)
-      love.graphics.circle("line", ix, iy, 4.5)
+      love.graphics.rectangle("fill", ix - 4, iy - 4, 8, 8)
+      love.graphics.setColor(0.20, 0.25, 0.28, 0.5)
+      love.graphics.rectangle("fill", ix - 3, iy - 3, 6, 6)
     end
   end
 
@@ -4941,60 +5031,13 @@ local function drawHud()
   if pStones < pMax then
     local rPct = clamp((game.player.reloadTimer or 0) / (game.player.reloadInterval or 0.85), 0, 1)
     love.graphics.setColor(0.12, 0.18, 0.20, 0.8)
-    love.graphics.rectangle("fill", barX + 10, pouchY + 26, barWidth - 20, 5, 2, 2)
+    love.graphics.rectangle("fill", barX + 10, pouchY + 26, barWidth - 20, 5)
     love.graphics.setColor(0.45, 0.90, 0.70)
-    love.graphics.rectangle("fill", barX + 10, pouchY + 26, (barWidth - 20) * rPct, 5, 2, 2)
+    love.graphics.rectangle("fill", barX + 10, pouchY + 26, math.floor((barWidth - 20) * rPct), 5)
   else
     love.graphics.setFont(game.fonts.badge or game.fonts.small)
     love.graphics.setColor(0.45, 0.85, 0.60, 0.85)
     love.graphics.print("MORRAL FULL", barX + 14, pouchY + 22)
-  end
-
-  -- 2.2 HABILIDADES DE JEFE ACTIVAS (Insignias doradas en el lateral)
-  local activeBossSkills = {}
-  if game.player.bossSkills then
-    for skId, _ in pairs(game.player.bossSkills) do
-      table.insert(activeBossSkills, skId)
-    end
-  end
-  if #activeBossSkills > 0 then
-    local titleFont = game.fonts.badge or game.fonts.small
-    local nameFont = game.fonts.small
-    local title = "HABILIDADES ANCESTRALES"
-    local rowH, pad = 18, 10
-    -- La caja se ajusta al texto más ancho (título o nombres) para no cortarlo
-    local boxW = titleFont:getWidth(title) + pad * 2
-    for _, bskId in ipairs(activeBossSkills) do
-      local w = nameFont:getWidth(bskId:gsub("boss_", ""):upper()) + pad + 24
-      if w > boxW then boxW = w end
-    end
-    local boxH = 26 + #activeBossSkills * rowH + 6
-    local bShelfX = width - boxW - 14
-    local bShelfY = 88
-    -- Panel con sombra sutil
-    love.graphics.setColor(0, 0, 0, 0.30)
-    love.graphics.rectangle("fill", bShelfX + 2, bShelfY + 3, boxW, boxH, 8, 8)
-    love.graphics.setColor(0.06, 0.07, 0.10, 0.90)
-    love.graphics.rectangle("fill", bShelfX, bShelfY, boxW, boxH, 8, 8)
-    love.graphics.setColor(1.0, 0.84, 0.25, 0.55)
-    love.graphics.rectangle("line", bShelfX, bShelfY, boxW, boxH, 8, 8)
-    -- Título
-    love.graphics.setFont(titleFont)
-    love.graphics.setColor(1.0, 0.88, 0.40)
-    love.graphics.print(title, bShelfX + pad, bShelfY + 7)
-    -- Separador dorado
-    love.graphics.setColor(1.0, 0.84, 0.25, 0.28)
-    love.graphics.rectangle("fill", bShelfX + pad, bShelfY + 22, boxW - pad * 2, 1)
-    -- Habilidades: rombo dorado dibujado (sin glifo faltante) + nombre
-    love.graphics.setFont(nameFont)
-    for bsi, bskId in ipairs(activeBossSkills) do
-      local ry = bShelfY + 26 + (bsi - 1) * rowH + rowH / 2
-      local dx = bShelfX + pad + 4
-      love.graphics.setColor(1.0, 0.82, 0.30)
-      love.graphics.polygon("fill", dx, ry - 4, dx + 4, ry, dx, ry + 4, dx - 4, ry)
-      love.graphics.setColor(0.90, 0.95, 0.98)
-      love.graphics.print(bskId:gsub("boss_", ""):upper(), bShelfX + pad + 14, ry - 7)
-    end
   end
 
   -- 3. Información de Oleada y progreso de enemigos (esquina superior izquierda)
@@ -5002,25 +5045,22 @@ local function drawHud()
   local enemiesLeft = math.max(0, (game.enemiesTotal or 0) - (game.enemiesDefeated or 0))
   local wvX, wvY, wvW = 16, 124, 140
   local accent = isBossWave and { 1.0, 0.35, 0.40 } or { 0.48, 0.95, 0.65 }
-  love.graphics.setColor(0.05, 0.10, 0.08, 0.85)
-  love.graphics.rectangle("fill", wvX, wvY, wvW, 52, 8, 8)
-  love.graphics.setColor(accent[1], accent[2], accent[3], 0.50)
-  love.graphics.rectangle("line", wvX, wvY, wvW, 52, 8, 8)
+  pxFrame(wvX, wvY, wvW, 52, { 0.05, 0.10, 0.08, 0.9 }, { accent[1], accent[2], accent[3], 0.6 })
 
   -- Icono (calavera en jefe, luna en oleada normal)
   local icx, icy = wvX + 15, wvY + 15
   if isBossWave then
     love.graphics.setColor(1.0, 0.40, 0.45)
-    love.graphics.circle("fill", icx, icy - 1, 6)
-    love.graphics.rectangle("fill", icx - 4, icy + 3, 8, 4, 1, 1)
+    pxDisc(icx, icy - 1, 6, 2)
+    love.graphics.rectangle("fill", icx - 4, icy + 3, 8, 4)
     love.graphics.setColor(0.15, 0, 0)
-    love.graphics.circle("fill", icx - 2, icy - 1, 1.6)
-    love.graphics.circle("fill", icx + 2, icy - 1, 1.6)
+    love.graphics.rectangle("fill", icx - 3, icy - 2, 2, 2)
+    love.graphics.rectangle("fill", icx + 1, icy - 2, 2, 2)
   else
     love.graphics.setColor(0.88, 0.95, 0.70)
-    love.graphics.circle("fill", icx, icy, 6)
+    pxDisc(icx, icy, 6, 2)
     love.graphics.setColor(0.05, 0.10, 0.08)
-    love.graphics.circle("fill", icx + 2.5, icy - 1.5, 5)
+    pxDisc(icx + 2.5, icy - 1.5, 5, 2)
   end
 
   love.graphics.setFont(game.fonts.button)
@@ -5034,9 +5074,9 @@ local function drawHud()
   -- Barra de progreso de la oleada
   local wvProg = clamp((game.enemiesDefeated or 0) / math.max(1, game.enemiesTotal or 1), 0, 1)
   love.graphics.setColor(0.12, 0.18, 0.16, 0.8)
-  love.graphics.rectangle("fill", wvX + 10, wvY + 42, wvW - 20, 5, 2, 2)
+  love.graphics.rectangle("fill", wvX + 10, wvY + 42, wvW - 20, 5)
   love.graphics.setColor(accent[1], accent[2], accent[3], 0.9)
-  love.graphics.rectangle("fill", wvX + 10, wvY + 42, (wvW - 20) * wvProg, 5, 2, 2)
+  love.graphics.rectangle("fill", wvX + 10, wvY + 42, math.floor((wvW - 20) * wvProg), 5)
 
   -- 4. Anuncio cinematográfico en pantalla de Oleada
   if (game.waveBannerTimer or 0) > 0 then
@@ -5061,21 +5101,21 @@ local function drawHud()
         -- Halo de color del jefe (resplandor aditivo)
         love.graphics.setBlendMode("add")
         love.graphics.setColor(bCol[1], bCol[2], bCol[3], 0.16 * alpha)
-        love.graphics.rectangle("fill", artX - 16, artY - 16, artW + 32, artH + 32, 18, 18)
+        love.graphics.rectangle("fill", artX - 16, artY - 16, artW + 32, artH + 32)
         love.graphics.setBlendMode("alpha")
 
         -- Marco oscuro de fondo
         love.graphics.setColor(0.02, 0.03, 0.05, 0.85 * alpha)
-        love.graphics.rectangle("fill", artX - 6, artY - 6, artW + 12, artH + 12, 10, 10)
+        love.graphics.rectangle("fill", math.floor(artX - 6), math.floor(artY - 6), math.floor(artW + 12), math.floor(artH + 12))
 
         -- Ilustracion del jefe
         love.graphics.setColor(1, 1, 1, alpha)
         love.graphics.draw(artImg, artX, artY, 0, artW / artImg:getWidth(), artH / artImg:getHeight())
 
         -- Borde resplandeciente en el color del jefe
-        love.graphics.setLineWidth(2.5)
+        love.graphics.setLineWidth(2)
         love.graphics.setColor(bCol[1], bCol[2], bCol[3], alpha)
-        love.graphics.rectangle("line", artX - 6, artY - 6, artW + 12, artH + 12, 10, 10)
+        love.graphics.rectangle("line", math.floor(artX - 6), math.floor(artY - 6), math.floor(artW + 12), math.floor(artH + 12))
         love.graphics.setLineWidth(1)
 
         -- Etiqueta flotante "JEFE" sobre la ilustracion
@@ -5083,7 +5123,7 @@ local function drawHud()
         local tagX = width / 2 - tagW / 2
         local tagY = artY - 24
         love.graphics.setColor(bCol[1], bCol[2], bCol[3], alpha)
-        love.graphics.rectangle("fill", tagX, tagY, tagW, 20, 10, 10)
+        love.graphics.rectangle("fill", math.floor(tagX), math.floor(tagY), tagW, 20)
         love.graphics.polygon("fill", tagX + 12, tagY + 10, tagX + 16, tagY + 5, tagX + 20, tagY + 10, tagX + 16, tagY + 15)
         love.graphics.polygon("fill", tagX + tagW - 20, tagY + 10, tagX + tagW - 16, tagY + 5, tagX + tagW - 12, tagY + 10, tagX + tagW - 16, tagY + 15)
         love.graphics.setFont(game.fonts.badge or game.fonts.small)
@@ -5104,10 +5144,7 @@ local function drawHud()
         local cardW = 460
         local cardH = 68
         local cardX = math.floor(width / 2 - cardW / 2)
-        love.graphics.setColor(0.04, 0.08, 0.07, 0.92 * alpha)
-        love.graphics.rectangle("fill", cardX, bannerY - 14, cardW, cardH, 14, 14)
-        love.graphics.setColor(bCol[1], bCol[2], bCol[3], alpha)
-        love.graphics.rectangle("line", cardX, bannerY - 14, cardW, cardH, 14, 14)
+        pxFrame(cardX, bannerY - 14, cardW, cardH, { 0.04, 0.08, 0.07, 0.92 * alpha }, { bCol[1], bCol[2], bCol[3], alpha })
         love.graphics.setFont(game.fonts.hero or game.fonts.title)
         love.graphics.setColor(bCol[1], bCol[2], bCol[3], alpha)
         love.graphics.printf("¡" .. bData.name .. "!", cardX, bannerY - 6, cardW, "center")
@@ -5125,25 +5162,20 @@ local function drawHud()
       -- Resplandor esmeralda de fondo
       love.graphics.setBlendMode("add")
       love.graphics.setColor(0.20, 0.80, 0.45, 0.10 * alpha * appear)
-      love.graphics.rectangle("fill", bx2 - 14, by2 - 14, bw2 + 28, bh2 + 28, 18, 18)
+      love.graphics.rectangle("fill", bx2 - 14, by2 - 14, bw2 + 28, bh2 + 28)
       love.graphics.setBlendMode("alpha")
 
       -- Panel
-      love.graphics.setColor(0.04, 0.08, 0.07, 0.90 * alpha)
-      love.graphics.rectangle("fill", bx2, by2, bw2, bh2, 14, 14)
-      love.graphics.setColor(0.48, 0.95, 0.65, alpha)
-      love.graphics.rectangle("line", bx2, by2, bw2, bh2, 14, 14)
-      love.graphics.setColor(0.26, 0.55, 0.38, 0.5 * alpha)
-      love.graphics.rectangle("line", bx2 + 3, by2 + 3, bw2 - 6, bh2 - 6, 11, 11)
+      pxFrame(bx2, by2, bw2, bh2, { 0.04, 0.08, 0.07, 0.90 * alpha }, { 0.48, 0.95, 0.65, alpha })
 
       -- Luna creciente decorativa a la izquierda
       local mcx, mcy = bx2 + 40, by2 + 32
       love.graphics.setColor(0.48, 0.95, 0.65, 0.18 * alpha)
-      love.graphics.circle("fill", mcx, mcy, 18)
+      pxDisc(mcx, mcy, 18, 3)
       love.graphics.setColor(0.90, 0.96, 0.80, alpha)
-      love.graphics.circle("fill", mcx, mcy, 13)
+      pxDisc(mcx, mcy, 13, 3)
       love.graphics.setColor(0.04, 0.08, 0.07, alpha)
-      love.graphics.circle("fill", mcx + 5, mcy - 3, 11)
+      pxDisc(mcx + 5, mcy - 3, 11, 3)
 
       -- Título y subtítulo
       love.graphics.setFont(game.fonts.hero or game.fonts.title)
@@ -5163,12 +5195,7 @@ local function drawHud()
     local pulse = 0.5 + 0.5 * math.sin(tt * 7)
     local wW, wH = 300, 30
     local wX, wY = width / 2 - wW / 2, 148
-    love.graphics.setColor(0.22, 0.03, 0.05, 0.82)
-    love.graphics.rectangle("fill", wX, wY, wW, wH, 8, 8)
-    love.graphics.setColor(1.0, 0.30, 0.32, 0.5 + 0.5 * pulse)
-    love.graphics.setLineWidth(1.5)
-    love.graphics.rectangle("line", wX, wY, wW, wH, 8, 8)
-    love.graphics.setLineWidth(1)
+    pxFrame(wX, wY, wW, wH, { 0.22, 0.03, 0.05, 0.9 }, { 1.0, 0.30, 0.32, 0.5 + 0.5 * pulse })
     love.graphics.setFont(game.fonts.button)
     love.graphics.setColor(1.0, 0.55 + 0.3 * pulse, 0.55 + 0.3 * pulse)
     love.graphics.printf("¡TE COME EL CULILLO!", wX, wY + 7, wW, "center")
@@ -5456,10 +5483,7 @@ local function drawPauseMenu()
   for i = 1, 4 do
     local x, y, w, h = pauseButtonRect(i)
     local hover = (not game.realMobile) and isInsideRect(mx, my, x, y, w, h)
-    love.graphics.setColor(0.10, 0.30, 0.18, 0.92)
-    love.graphics.rectangle("fill", x, y, w, h, 12, 12)
-    love.graphics.setColor(hover and 0.55 or 0.36, hover and 0.95 or 0.70, hover and 0.62 or 0.46, 0.9)
-    love.graphics.rectangle("line", x, y, w, h, 12, 12)
+    pxFrame(x, y, w, h, { 0.10, 0.30, 0.18, 0.95 }, { hover and 0.55 or 0.36, hover and 0.95 or 0.70, hover and 0.62 or 0.46, 0.9 })
     love.graphics.setFont(game.fonts.button)
     love.graphics.setColor(0.92, 0.98, 0.94)
     love.graphics.printf(labels[i], x, y + h / 2 - 10, w, "center")
@@ -5471,10 +5495,7 @@ local function drawSettings()
   love.graphics.setColor(0.02, 0.04, 0.05, 0.80)
   love.graphics.rectangle("fill", 0, 0, width, height)
   local px, py, pw, ph = settingsPanelRect()
-  love.graphics.setColor(0.05, 0.09, 0.08, 0.97)
-  love.graphics.rectangle("fill", px, py, pw, ph, 14, 14)
-  love.graphics.setColor(0.35, 0.70, 0.48, 0.5)
-  love.graphics.rectangle("line", px, py, pw, ph, 14, 14)
+  pxFrame(px, py, pw, ph, { 0.05, 0.09, 0.08, 0.98 }, { 0.35, 0.70, 0.48, 0.7 })
   love.graphics.setFont(game.fonts.title or game.fonts.button)
   love.graphics.setColor(0.48, 0.95, 0.62)
   love.graphics.printf("AJUSTES", px, py + 16, pw, "center")
@@ -5490,21 +5511,19 @@ local function drawSettings()
     love.graphics.print(names[i], tx, ty - 22)
     love.graphics.printf(math.floor(vals[i] * 100 + 0.5) .. "%", tx, ty - 22, tw, "right")
     love.graphics.setColor(0.14, 0.20, 0.18, 0.9)
-    love.graphics.rectangle("fill", tx, ty, tw, th, 4, 4)
+    love.graphics.rectangle("fill", math.floor(tx), math.floor(ty), math.floor(tw), th)
     if muted then love.graphics.setColor(0.33, 0.40, 0.37) else love.graphics.setColor(0.40, 0.85, 0.55) end
-    love.graphics.rectangle("fill", tx, ty, tw * vals[i], th, 4, 4)
+    love.graphics.rectangle("fill", math.floor(tx), math.floor(ty), math.floor(tw * vals[i]), th)
     local kx = tx + tw * vals[i]
     love.graphics.setColor(0.92, 0.99, 0.95)
-    love.graphics.circle("fill", kx, ty + th / 2, 10)
+    pxDisc(kx, ty + th / 2, 9, 3)
     love.graphics.setColor(0.30, 0.58, 0.42)
-    love.graphics.circle("line", kx, ty + th / 2, 10)
+    pxRing(kx, ty + th / 2, 9, 3, 3)
   end
 
   local sx, sy, sw, sh = settingsMuteRect()
-  if muted then love.graphics.setColor(0.46, 0.13, 0.13, 0.96) else love.graphics.setColor(0.10, 0.28, 0.18, 0.92) end
-  love.graphics.rectangle("fill", sx, sy, sw, sh, 10, 10)
-  love.graphics.setColor(muted and 0.95 or 0.45, muted and 0.45 or 0.75, muted and 0.45 or 0.52, 0.85)
-  love.graphics.rectangle("line", sx, sy, sw, sh, 10, 10)
+  pxFrame(sx, sy, sw, sh, muted and { 0.46, 0.13, 0.13, 0.96 } or { 0.10, 0.28, 0.18, 0.95 },
+    { muted and 0.95 or 0.45, muted and 0.45 or 0.75, muted and 0.45 or 0.52, 0.85 })
   -- icono de bocina (tachada cuando está silenciado)
   local icx, icy = sx + 34, sy + sh / 2
   love.graphics.setColor(0.96, 0.98, 0.96)
@@ -5528,10 +5547,7 @@ local function drawSettings()
 
   local bx, by, bw, bh = settingsBackRect()
   local hover = (not game.realMobile) and isInsideRect(mx, my, bx, by, bw, bh)
-  love.graphics.setColor(0.10, 0.30, 0.18, 0.92)
-  love.graphics.rectangle("fill", bx, by, bw, bh, 10, 10)
-  love.graphics.setColor(hover and 0.55 or 0.35, 0.80, 0.50, 0.8)
-  love.graphics.rectangle("line", bx, by, bw, bh, 10, 10)
+  pxFrame(bx, by, bw, bh, { 0.10, 0.30, 0.18, 0.95 }, { hover and 0.55 or 0.35, 0.80, 0.50, 0.8 })
   love.graphics.setColor(0.92, 0.98, 0.94)
   love.graphics.printf("Pa' atrás", bx, by + bh / 2 - 10, bw, "center")
 end
@@ -5542,10 +5558,7 @@ local function drawAbilitiesScreen()
   love.graphics.setColor(0.02, 0.04, 0.05, 0.82)
   love.graphics.rectangle("fill", 0, 0, width, height)
   local px, py, pw, ph = abilitiesPanelRect()
-  love.graphics.setColor(0.05, 0.09, 0.08, 0.97)
-  love.graphics.rectangle("fill", px, py, pw, ph, 14, 14)
-  love.graphics.setColor(0.35, 0.70, 0.48, 0.5)
-  love.graphics.rectangle("line", px, py, pw, ph, 14, 14)
+  pxFrame(px, py, pw, ph, { 0.05, 0.09, 0.08, 0.97 }, { 0.35, 0.70, 0.48, 0.5 })
   love.graphics.setFont(game.fonts.title or game.fonts.button)
   love.graphics.setColor(0.48, 0.95, 0.62)
   love.graphics.printf("PODERES", px, py + 14, pw, "center")
@@ -5564,14 +5577,14 @@ local function drawAbilitiesScreen()
     if p and p.equipped then for _, k in ipairs(p.equipped) do if k == def.key then equipped = true end end end
 
     love.graphics.setColor(0.09, 0.12, 0.12, 0.9)
-    love.graphics.circle("fill", cx, cy, cr + 8)
+    pxDisc(cx, cy, cr + 8, 3)
     drawBossFace(def.key, cx, cy, cr, unlocked)
 
     if not unlocked then                     -- velo oscuro + candado
       love.graphics.setColor(0.02, 0.03, 0.03, 0.55)
-      love.graphics.circle("fill", cx, cy, cr + 8)
+      pxDisc(cx, cy, cr + 8, 3)
       love.graphics.setColor(0.85, 0.88, 0.86, 0.95)
-      love.graphics.rectangle("fill", cx - 7, cy - 1, 14, 11, 2, 2)
+      love.graphics.rectangle("fill", cx - 7, cy - 1, 14, 11)
       love.graphics.setLineWidth(2.4)
       love.graphics.arc("line", "open", cx, cy - 1, 5, math.pi, 2 * math.pi)
       love.graphics.setLineWidth(1)
@@ -5579,23 +5592,18 @@ local function drawAbilitiesScreen()
 
     if equipped then                         -- aro fuerte + check
       love.graphics.setColor(def.color[1], def.color[2], def.color[3], 1)
-      love.graphics.setLineWidth(3.5)
-      love.graphics.circle("line", cx, cy, cr + 8)
-      love.graphics.circle("fill", cx + cr, cy - cr - 2, 8)
+      pxRing(cx, cy, cr + 8, 3, 4)
+      pxDisc(cx + cr, cy - cr - 2, 8, 2)
       love.graphics.setColor(0.05, 0.08, 0.06)
       love.graphics.setLineWidth(2.4)
       love.graphics.line(cx + cr - 3.5, cy - cr - 2, cx + cr - 1, cy - cr + 1, cx + cr + 4, cy - cr - 5)
       love.graphics.setLineWidth(1)
     elseif unlocked then
       love.graphics.setColor(0.45, 0.70, 0.52, 0.7)
-      love.graphics.setLineWidth(2)
-      love.graphics.circle("line", cx, cy, cr + 8)
-      love.graphics.setLineWidth(1)
+      pxRing(cx, cy, cr + 8, 3, 3)
     else
       love.graphics.setColor(0.30, 0.33, 0.33, 0.7)
-      love.graphics.setLineWidth(2)
-      love.graphics.circle("line", cx, cy, cr + 8)
-      love.graphics.setLineWidth(1)
+      pxRing(cx, cy, cr + 8, 3, 3)
     end
 
     love.graphics.setFont(game.fonts.small)
@@ -5606,10 +5614,7 @@ local function drawAbilitiesScreen()
   local mx, my = toVirtual(love.mouse.getPosition())
   local bx, by, bw, bh = abilitiesBackRect()
   local hover = (not game.realMobile) and isInsideRect(mx, my, bx, by, bw, bh)
-  love.graphics.setColor(0.10, 0.30, 0.18, 0.92)
-  love.graphics.rectangle("fill", bx, by, bw, bh, 10, 10)
-  love.graphics.setColor(hover and 0.55 or 0.35, 0.80, 0.50, 0.8)
-  love.graphics.rectangle("line", bx, by, bw, bh, 10, 10)
+  pxFrame(bx, by, bw, bh, { 0.10, 0.30, 0.18, 0.92 }, { hover and 0.55 or 0.35, 0.80, 0.50, 0.8 })
   love.graphics.setFont(game.fonts.button)
   love.graphics.setColor(0.92, 0.98, 0.94)
   love.graphics.printf("Pa' atrás", bx, by + bh / 2 - 10, bw, "center")
@@ -5742,6 +5747,17 @@ local function drawMenu()
   local width, height = screenDims()
   local t = game.menuTime or 0
   local mx, my = love.mouse.getPosition()
+
+  -- === Pase de fondo a baja resolución -> pixel art (se escala con nearest) ===
+  local PX = 3
+  local pcw, pch = math.ceil(width / PX), math.ceil(height / PX)
+  if not game.menuPxCanvas or game.menuPxCanvas:getWidth() ~= pcw or game.menuPxCanvas:getHeight() ~= pch then
+    game.menuPxCanvas = love.graphics.newCanvas(pcw, pch); game.menuPxCanvas:setFilter("nearest", "nearest")
+  end
+  love.graphics.setCanvas(game.menuPxCanvas)
+  love.graphics.clear(0, 0, 0, 0)
+  love.graphics.push()
+  love.graphics.scale(1 / PX)
 
   -- 1. Fondo degradado de noche profunda (cielo a bosque)
   for y = 0, height, 4 do
@@ -5878,8 +5894,24 @@ local function drawMenu()
     love.graphics.ellipse("fill", width - mdx * 0.7, myy + 5, 150, 13)
   end
 
-  -- 5. El niño sentado en la hierba mirando la luna
-  drawSittingPlayer(width * 0.16, groundY + 14, 1.25)
+  -- Fin del pase de fondo: volcar el canvas pixelado a pantalla
+  love.graphics.pop()
+  love.graphics.setCanvas()
+  love.graphics.setColor(1, 1, 1, 1)
+  love.graphics.draw(game.menuPxCanvas, 0, 0, 0, PX, PX)
+
+  -- 5. El niño sentado en la hierba mirando la luna (sprite pixel-art)
+  if game.sittingSprite then
+    local spr = game.sittingSprite
+    local sw, sh = spr:getWidth(), spr:getHeight()
+    local sc = 1.35
+    love.graphics.setColor(0.02, 0.04, 0.03, 0.55)
+    love.graphics.ellipse("fill", width * 0.16 + 4, groundY + 14, 26, 7)
+    love.graphics.setColor(1, 1, 1, 1)
+    love.graphics.draw(spr, width * 0.16, groundY + 14, 0, sc, sc, sw / 2, sh)
+  else
+    drawSittingPlayer(width * 0.16, groundY + 14, 1.25)
+  end
 
   -- 6. Luciérnagas flotantes del menú
   if not game.menuFireflies then
@@ -5898,10 +5930,11 @@ local function drawMenu()
     local fx = (ff.x * width + math.sin(t * ff.speed + ff.seed) * 22) % width
     local fy = (ff.y * height + math.cos(t * ff.speed * 0.8 + ff.seed) * 16) % height
     local glow = 0.5 + 0.5 * math.sin(t * 3.5 + ff.seed)
+    local pfx, pfy = math.floor(fx / 3) * 3, math.floor(fy / 3) * 3
     love.graphics.setColor(0.85, 0.98, 0.40, 0.22 * glow)
-    love.graphics.circle("fill", fx, fy, 6 * glow + 2)
+    love.graphics.rectangle("fill", pfx - 3, pfy - 3, 9, 9)
     love.graphics.setColor(1.0, 1.0, 0.70, 0.85 * glow)
-    love.graphics.circle("fill", fx, fy, ff.size)
+    love.graphics.rectangle("fill", pfx, pfy, 3, 3)
   end
 
   -- 6b. Viñeta cinematográfica que oscurece los bordes
@@ -5952,10 +5985,7 @@ local function drawMenu()
   local subH = 26
   local subX = width / 2 - subW / 2
   local subY = titleY + 44
-  love.graphics.setColor(0.06, 0.12, 0.10, 0.75)
-  love.graphics.rectangle("fill", subX, subY, subW, subH, 13, 13)
-  love.graphics.setColor(0.35, 0.70, 0.48, 0.45)
-  love.graphics.rectangle("line", subX, subY, subW, subH, 13, 13)
+  pxFrame(subX, subY, subW, subH, { 0.06, 0.12, 0.10, 0.9 }, { 0.35, 0.70, 0.48, 0.85 })
 
   -- Diamantes decorativos a los lados (dibujados vectorialmente para evitar caracteres rotos)
   love.graphics.setColor(0.48, 0.95, 0.62)
@@ -5977,24 +6007,14 @@ local function drawMenu()
   local btnX, btnY, btnW, btnH = menuPlayButtonRect()
   local isHover = isInsideRect(mx, my, btnX, btnY, btnW, btnH)
 
-  -- Sombra del botón
+  -- Sombra plana del botón
   love.graphics.setColor(0.01, 0.03, 0.02, 0.6)
-  love.graphics.rectangle("fill", btnX, btnY + 4, btnW, btnH, 12, 12)
+  love.graphics.rectangle("fill", math.floor(btnX), math.floor(btnY + 4), math.floor(btnW), math.floor(btnH))
 
   if isHover then
-    love.graphics.setColor(0.24, 0.62, 0.38)
-    love.graphics.rectangle("fill", btnX - 1, btnY - 2, btnW + 2, btnH + 2, 12, 12)
-    love.graphics.setColor(0.32, 0.80, 0.50)
-    love.graphics.rectangle("fill", btnX, btnY - 1, btnW, btnH, 11, 11)
-    love.graphics.setColor(0.85, 1.0, 0.90)
-    love.graphics.rectangle("line", btnX - 1, btnY - 2, btnW + 2, btnH + 2, 12, 12)
+    pxFrame(btnX, btnY - 1, btnW, btnH, { 0.32, 0.80, 0.50 }, { 0.85, 1.0, 0.90 }, { 0.55, 0.95, 0.68 })
   else
-    love.graphics.setColor(0.12, 0.34, 0.20)
-    love.graphics.rectangle("fill", btnX, btnY, btnW, btnH, 12, 12)
-    love.graphics.setColor(0.18, 0.48, 0.28)
-    love.graphics.rectangle("fill", btnX + 1, btnY + 1, btnW - 2, btnH - 2, 11, 11)
-    love.graphics.setColor(0.48, 0.89, 0.60, 0.70 + 0.25 * math.sin(t * 4))
-    love.graphics.rectangle("line", btnX, btnY, btnW, btnH, 12, 12)
+    pxFrame(btnX, btnY, btnW, btnH, { 0.17, 0.46, 0.27 }, { 0.42, 0.82, 0.55, 0.75 + 0.22 * math.sin(t * 4) }, { 0.28, 0.62, 0.40 })
   end
 
   -- Icono vector de Play ▶ dibujado limpiamente sin depender de fuentes
@@ -6017,12 +6037,7 @@ local function drawMenu()
   local cardY = math.floor(height * 0.44)
 
   -- Panel translúcido estilizado con doble borde
-  love.graphics.setColor(0.04, 0.08, 0.07, 0.90)
-  love.graphics.rectangle("fill", cardX, cardY, cardW, cardH, 14, 14)
-  love.graphics.setColor(0.30, 0.58, 0.42, 0.50)
-  love.graphics.rectangle("line", cardX, cardY, cardW, cardH, 14, 14)
-  love.graphics.setColor(0.18, 0.38, 0.28, 0.30)
-  love.graphics.rectangle("line", cardX + 3, cardY + 3, cardW - 6, cardH - 6, 11, 11)
+  pxFrame(cardX, cardY, cardW, cardH, { 0.04, 0.08, 0.07, 0.94 }, { 0.30, 0.58, 0.42, 0.75 })
 
   -- Título de la tarjeta con diamantes a los lados
   love.graphics.setFont(game.fonts.body or game.fonts.button)
@@ -6044,7 +6059,7 @@ local function drawMenu()
   local function rowBg(ry, danger)
     if danger then love.graphics.setColor(0.18, 0.05, 0.05, 0.35)
     else love.graphics.setColor(0.08, 0.15, 0.11, 0.35) end
-    love.graphics.rectangle("fill", cardX + 14, ry - 4, cardW - 28, 20, 5, 5)
+    love.graphics.rectangle("fill", math.floor(cardX + 14), math.floor(ry - 4), math.floor(cardW - 28), 20)
   end
 
   -- Fila 1: Movimiento (icono d-pad)
@@ -6087,10 +6102,7 @@ local function drawMenu()
   -- Botón de La pulpería (esquina superior izquierda)
   local shx, shy, shw, shh = menuShopButtonRect()
   local shHover = (not game.realMobile) and isInsideRect(mx, my, shx, shy, shw, shh)
-  love.graphics.setColor(0.10, 0.09, 0.04, 0.82)
-  love.graphics.rectangle("fill", shx, shy, shw, shh, 8, 8)
-  love.graphics.setColor(0.98, 0.86, 0.35, shHover and 0.95 or 0.6)
-  love.graphics.rectangle("line", shx, shy, shw, shh, 8, 8)
+  pxFrame(shx, shy, shw, shh, { 0.10, 0.09, 0.04, 0.9 }, { 0.98, 0.86, 0.35, shHover and 0.95 or 0.6 })
   love.graphics.setColor(0.98, 0.84, 0.30)   -- moneda
   love.graphics.circle("fill", shx + 18, shy + shh / 2, 8)
   love.graphics.setColor(0.70, 0.55, 0.12)
@@ -6102,10 +6114,7 @@ local function drawMenu()
   -- Botón del Bestiario (debajo de La pulpería)
   local bbx, bby, bbw, bbh = menuBestiaryButtonRect()
   local bbHover = (not game.realMobile) and isInsideRect(mx, my, bbx, bby, bbw, bbh)
-  love.graphics.setColor(0.08, 0.06, 0.12, 0.82)
-  love.graphics.rectangle("fill", bbx, bby, bbw, bbh, 8, 8)
-  love.graphics.setColor(0.78, 0.55, 0.95, bbHover and 0.95 or 0.6)
-  love.graphics.rectangle("line", bbx, bby, bbw, bbh, 8, 8)
+  pxFrame(bbx, bby, bbw, bbh, { 0.08, 0.06, 0.12, 0.9 }, { 0.78, 0.55, 0.95, bbHover and 0.95 or 0.6 })
   love.graphics.setColor(0.70, 0.50, 0.85)   -- librito
   love.graphics.rectangle("fill", bbx + 11, bby + bbh / 2 - 8, 14, 16, 2, 2)
   love.graphics.setColor(0.90, 0.80, 0.98)
@@ -6118,10 +6127,7 @@ local function drawMenu()
   local gx, gy, gw, gh = menuGearRect()
   local gmx, gmy = toVirtual(love.mouse.getPosition())
   local ghover = (not game.realMobile) and isInsideRect(gmx, gmy, gx, gy, gw, gh)
-  love.graphics.setColor(0.06, 0.12, 0.10, 0.75)
-  love.graphics.rectangle("fill", gx, gy, gw, gh, 8, 8)
-  love.graphics.setColor(0.35, 0.70, 0.48, ghover and 0.95 or 0.55)
-  love.graphics.rectangle("line", gx, gy, gw, gh, 8, 8)
+  pxFrame(gx, gy, gw, gh, { 0.06, 0.12, 0.10, 0.9 }, { 0.35, 0.70, 0.48, ghover and 0.95 or 0.55 })
   love.graphics.setColor(0.70, 0.92, 0.78)
   love.graphics.setLineWidth(2)
   for li = 0, 2 do
@@ -6151,7 +6157,8 @@ local function drawDifficulty()
     for _, star in ipairs(game.menuStars) do
       local alpha = 0.20 + 0.55 * (0.5 + 0.5 * math.sin(t * star.speed + star.phase))
       love.graphics.setColor(0.90, 0.95, 1.0, alpha)
-      love.graphics.circle("fill", star.x * width, star.y * height, star.size)
+      local ss = star.size > 1.5 and 2 or 1
+      love.graphics.rectangle("fill", math.floor(star.x * width), math.floor(star.y * height), ss, ss)
     end
   end
 
@@ -6174,15 +6181,11 @@ local function drawDifficulty()
     local c = dd.color
     local lit = sel or hov
     -- Fondo + borde
-    love.graphics.setColor(c[1] * (sel and 0.26 or 0.13), c[2] * (sel and 0.26 or 0.13), c[3] * (sel and 0.26 or 0.13), 0.94)
-    love.graphics.rectangle("fill", bx, by, bw, bh, 12, 12)
-    love.graphics.setColor(c[1], c[2], c[3], lit and 1.0 or 0.45)
-    love.graphics.setLineWidth(sel and 3 or 2)
-    love.graphics.rectangle("line", bx, by, bw, bh, 12, 12)
-    love.graphics.setLineWidth(1)
+    local tint = sel and 0.26 or 0.13
+    pxFrame(bx, by, bw, bh, { c[1] * tint, c[2] * tint, c[3] * tint, 0.94 }, { c[1], c[2], c[3], lit and 1.0 or 0.45 })
     -- Franja de color a la izquierda
     love.graphics.setColor(c[1], c[2], c[3], lit and 0.95 or 0.6)
-    love.graphics.rectangle("fill", bx, by, 8, bh, 12, 12)
+    love.graphics.rectangle("fill", math.floor(bx), math.floor(by), 8, math.floor(bh))
     -- Nombre + subetiqueta
     love.graphics.setFont(game.fonts.button or game.fonts.body)
     love.graphics.setColor(c[1], c[2], c[3], 1.0)
@@ -6207,10 +6210,7 @@ local function drawDifficulty()
   -- Botón "Pa'l menú" (volver)
   local qx, qy, qw, qh = difficultyBackRect()
   local qhov = (not game.realMobile) and isInsideRect(mx, my, qx, qy, qw, qh)
-  love.graphics.setColor(0.06, 0.12, 0.10, 0.8)
-  love.graphics.rectangle("fill", qx, qy, qw, qh, 9, 9)
-  love.graphics.setColor(0.35, 0.70, 0.48, qhov and 0.95 or 0.55)
-  love.graphics.rectangle("line", qx, qy, qw, qh, 9, 9)
+  pxFrame(qx, qy, qw, qh, { 0.06, 0.12, 0.10, 0.85 }, { 0.35, 0.70, 0.48, qhov and 0.95 or 0.55 })
   love.graphics.setFont(game.fonts.small)
   love.graphics.setColor(0.86, 0.94, 0.90)
   love.graphics.printf("< Pa'l menú", qx, qy + qh / 2 - 8, qw, "center")
@@ -6231,7 +6231,8 @@ local function drawPulperia()
     for _, s in ipairs(game.menuStars) do
       local a = 0.18 + 0.5 * (0.5 + 0.5 * math.sin(t * s.speed + s.phase))
       love.graphics.setColor(0.9, 0.95, 1.0, a)
-      love.graphics.circle("fill", s.x * width, s.y * height, s.size)
+      local ss = s.size > 1.5 and 2 or 1
+      love.graphics.rectangle("fill", math.floor(s.x * width), math.floor(s.y * height), ss, ss)
     end
   end
 
@@ -6250,10 +6251,7 @@ local function drawPulperia()
     local rx, ry, rw, rh = pulperiaRowRect(i)
     local lvl = perkLevel(p.key)
     local cost = perkNextCost(p)
-    love.graphics.setColor(0.07, 0.11, 0.10, 0.92)
-    love.graphics.rectangle("fill", rx, ry, rw, rh, 12, 12)
-    love.graphics.setColor(0.35, 0.55, 0.45, 0.5)
-    love.graphics.rectangle("line", rx, ry, rw, rh, 12, 12)
+    pxFrame(rx, ry, rw, rh, { 0.07, 0.11, 0.10, 0.94 }, { 0.35, 0.55, 0.45, 0.6 })
     love.graphics.setFont(game.fonts.button or game.fonts.body)
     love.graphics.setColor(0.98, 0.86, 0.35)
     love.graphics.print(p.name, rx + 18, ry + 12)
@@ -6267,16 +6265,9 @@ local function drawPulperia()
     local maxed = (cost == nil)
     local canBuy = cost and (Save.data.lochas or 0) >= cost
     local hov = (not game.realMobile) and isInsideRect(mx, my, bx, by, bw, bh)
-    if maxed then
-      love.graphics.setColor(0.18, 0.22, 0.20, 0.9)
-    elseif canBuy then
-      love.graphics.setColor(0.14, hov and 0.42 or 0.32, 0.20, 0.95)
-    else
-      love.graphics.setColor(0.22, 0.10, 0.10, 0.8)
-    end
-    love.graphics.rectangle("fill", bx, by, bw, bh, 9, 9)
-    love.graphics.setColor(0.5, 0.8, 0.55, (canBuy and (hov and 0.95 or 0.7)) or 0.4)
-    love.graphics.rectangle("line", bx, by, bw, bh, 9, 9)
+    local fillCol = maxed and { 0.18, 0.22, 0.20, 0.9 }
+      or (canBuy and { 0.14, hov and 0.42 or 0.32, 0.20, 0.95 } or { 0.22, 0.10, 0.10, 0.8 })
+    pxFrame(bx, by, bw, bh, fillCol, { 0.5, 0.8, 0.55, (canBuy and (hov and 0.95 or 0.7)) or 0.4 })
     love.graphics.setFont(game.fonts.small)
     love.graphics.setColor(0.95, 0.98, 0.95)
     local label
@@ -6288,10 +6279,7 @@ local function drawPulperia()
 
   local qx, qy, qw, qh = pulperiaBackRect()
   local qhov = (not game.realMobile) and isInsideRect(mx, my, qx, qy, qw, qh)
-  love.graphics.setColor(0.06, 0.12, 0.10, 0.8)
-  love.graphics.rectangle("fill", qx, qy, qw, qh, 9, 9)
-  love.graphics.setColor(0.35, 0.70, 0.48, qhov and 0.95 or 0.55)
-  love.graphics.rectangle("line", qx, qy, qw, qh, 9, 9)
+  pxFrame(qx, qy, qw, qh, { 0.06, 0.12, 0.10, 0.85 }, { 0.35, 0.70, 0.48, qhov and 0.95 or 0.55 })
   love.graphics.setFont(game.fonts.small)
   love.graphics.setColor(0.86, 0.94, 0.90)
   love.graphics.printf("< Pa'l menú", qx, qy + qh / 2 - 8, qw, "center")
@@ -6325,7 +6313,8 @@ local function drawBestiary()
     for _, s in ipairs(game.menuStars) do
       local a = 0.18 + 0.5 * (0.5 + 0.5 * math.sin(t * s.speed + s.phase))
       love.graphics.setColor(0.9, 0.95, 1.0, a)
-      love.graphics.circle("fill", s.x * width, s.y * height, s.size)
+      local ss = s.size > 1.5 and 2 or 1
+      love.graphics.rectangle("fill", math.floor(s.x * width), math.floor(s.y * height), ss, ss)
     end
   end
 
@@ -6348,14 +6337,8 @@ local function drawBestiary()
   for i, e in ipairs(list) do
     local rx, ry, rw, rh = bestiaryCardRect(i)
     local got = Save.data.bestiary and Save.data.bestiary[e.key]
-    if got then
-      love.graphics.setColor(e.boss and 0.16 or 0.10, 0.09, e.boss and 0.18 or 0.13, 0.92)
-    else
-      love.graphics.setColor(0.06, 0.06, 0.08, 0.85)
-    end
-    love.graphics.rectangle("fill", rx, ry, rw, rh, 10, 10)
-    love.graphics.setColor(got and 0.55 or 0.22, got and 0.45 or 0.22, got and 0.70 or 0.26, 0.6)
-    love.graphics.rectangle("line", rx, ry, rw, rh, 10, 10)
+    local cardFill = got and { e.boss and 0.16 or 0.10, 0.09, e.boss and 0.18 or 0.13, 0.92 } or { 0.06, 0.06, 0.08, 0.85 }
+    pxFrame(rx, ry, rw, rh, cardFill, { got and 0.55 or 0.22, got and 0.45 or 0.22, got and 0.70 or 0.26, 0.6 })
     if got then
       love.graphics.setFont(game.fonts.button or game.fonts.small)
       love.graphics.setColor(e.boss and 1.0 or 0.92, e.boss and 0.80 or 0.88, e.boss and 0.35 or 0.95)
@@ -6375,10 +6358,7 @@ local function drawBestiary()
 
   local qx, qy, qw, qh = bestiaryBackRect()
   local qhov = (not game.realMobile) and isInsideRect(mx, my, qx, qy, qw, qh)
-  love.graphics.setColor(0.10, 0.08, 0.14, 0.8)
-  love.graphics.rectangle("fill", qx, qy, qw, qh, 9, 9)
-  love.graphics.setColor(0.6, 0.45, 0.75, qhov and 0.95 or 0.55)
-  love.graphics.rectangle("line", qx, qy, qw, qh, 9, 9)
+  pxFrame(qx, qy, qw, qh, { 0.10, 0.08, 0.14, 0.85 }, { 0.6, 0.45, 0.75, qhov and 0.95 or 0.55 })
   love.graphics.setFont(game.fonts.small)
   love.graphics.setColor(0.90, 0.86, 0.95)
   love.graphics.printf("< Pa'l menú", qx, qy + qh / 2 - 8, qw, "center")
@@ -6428,6 +6408,17 @@ function drawScaredBoy(footX, footY, scale)
   -- Sombra de contacto (se afianza al asentarse)
   love.graphics.setColor(0, 0, 0, 0.38 * ap)
   love.graphics.ellipse("fill", 0, 62, 52, 11)
+
+  -- Sprite pixel-art del niño acurrucado (el temblor shX/shY y el aplaste sx/sy siguen vivos).
+  if game.scaredSprite then
+    local spr = game.scaredSprite
+    local sw, sh = spr:getWidth(), spr:getHeight()
+    love.graphics.setColor(1, 1, 1, 1)
+    love.graphics.draw(spr, 0, 58, 0, 1, 1, sw / 2, sh)
+    love.graphics.setLineJoin("miter")
+    love.graphics.pop()
+    return
+  end
 
   -- ===== Torso acurrucado (camisa blanca), detrás de las rodillas =====
   love.graphics.setColor(outline)
@@ -6529,6 +6520,339 @@ end
 -- El AVISO de derrota: aparece con desvanecido DESPUÉS del zoom al personaje.
 -- (El niño agachado y temblando es el personaje real en el campo; lo dibuja drawPlayer
 --  dentro del mundo, y drawWorld le hace zoom.)
+-- ====== TUTORIAL: dibujo contextual ======
+local function tutorialSkipRect()
+  local width = screenDims()
+  return width - 154, 14, 92, 30                 -- a la izquierda del botón de pausa
+end
+
+local function drawTutorial()
+  local tut = game.tutorial
+  if not tut then return end
+  local width, height = screenDims()
+  local leftX, rightX, cy, r = joystickGeometry()
+  local t = game.elapsed or 0
+  local pulse = 0.5 + 0.5 * math.sin(t * 4)
+
+  -- globo de texto (se mantiene dentro de la pantalla)
+  local function speech(cx, ty, w, lines, accent)
+    local bx = clamp(cx - w / 2, 6, width - w - 6)
+    local h = 14 + #lines * 20
+    pxFrame(bx, ty, w, h, { 0.05, 0.06, 0.09, 0.92 }, { accent[1], accent[2], accent[3], 0.8 })
+    love.graphics.setFont(game.fonts.body)
+    for i, ln in ipairs(lines) do
+      love.graphics.setColor(0.96, 0.96, 0.95, 1)
+      love.graphics.printf(ln, bx + 8, ty + 7 + (i - 1) * 20, w - 16, "center")
+    end
+  end
+
+  -- joystick fantasma: "arrastra aquí"
+  local function ghostStick(sx, sy, accent)
+    local kx = sx + math.cos(t * 2.2) * r * 0.45
+    local ky = sy + math.sin(t * 2.2) * r * 0.45
+    love.graphics.setColor(accent[1], accent[2], accent[3], 0.14 + 0.14 * pulse)
+    pxDisc(sx, sy, r + 6 * pulse, 4)
+    love.graphics.setColor(accent[1], accent[2], accent[3], 0.55)
+    pxRing(sx, sy, r, 4, 5)
+    love.graphics.setColor(0.95, 0.96, 0.95, 0.9)
+    pxDisc(kx, ky, r * 0.42, 4)
+    love.graphics.setColor(accent[1], accent[2], accent[3], 0.9)
+    pxRing(kx, ky, r * 0.42, 4, 4)
+  end
+
+  if tut.step == 1 then
+    local acc = { 0.55, 0.88, 0.65 }
+    ghostStick(leftX, cy, acc)
+    speech(leftX, cy - r - 70, 224, { "Arrastra en esta mitad", "para MOVERTE" }, acc)
+  elseif tut.step == 2 then
+    local acc = { 0.98, 0.78, 0.35 }
+    ghostStick(rightX, cy, acc)
+    speech(rightX, cy - r - 70, 248, { "Arrastra en esta mitad para", "APUNTAR y LANZAR piedras" }, acc)
+  elseif tut.step == 3 then
+    local acc = { 0.95, 0.46, 0.50 }
+    local fx = width / 2
+    love.graphics.setColor(acc[1], acc[2], acc[3], 0.6 + 0.4 * pulse)   -- flecha a la barra de miedo
+    love.graphics.setLineWidth(3)
+    love.graphics.line(fx, 172, fx, 122)
+    love.graphics.polygon("fill", fx - 7, 128, fx + 7, 128, fx, 110)
+    love.graphics.setLineWidth(1)
+    speech(fx, 180, 320, { "Si el MIEDO se llena, te gana el culillo.", "¡Esquiva a los espantos!" }, acc)
+  end
+
+  -- botón Saltar
+  local sx, sy, sw, sh = tutorialSkipRect()
+  pxFrame(sx, sy, sw, sh, { 0.10, 0.12, 0.14, 0.85 }, { 0.6, 0.65, 0.7, 0.6 })
+  love.graphics.setFont(game.fonts.small)
+  love.graphics.setColor(0.9, 0.92, 0.94, 1)
+  love.graphics.printf("Saltar ›", sx, sy + sh / 2 - 8, sw, "center")
+  love.graphics.setColor(1, 1, 1, 1)
+end
+
+-- ====== FINAL DEL JUEGO (victoria tras los 6 jefes) ======
+local VICTORY_NAMES = { "El Silbón", "La Llorona", "Cambiaformas", "Los Duendes", "Las Ánimas", "Las Brujas" }
+
+local function victoryPanelRect()
+  local width, height = screenDims()
+  local pw, ph = 430, 364
+  return width / 2 - pw / 2, height / 2 - ph / 2, pw, ph
+end
+
+-- Dos botones apilados al pie del panel (táctiles).
+local function victoryButtonRect(i)
+  local px, py, pw, ph = victoryPanelRect()
+  local bw, bh, gap = 290, 44, 10
+  local firstY = py + ph - 14 - (bh * 2 + gap)
+  return px + pw / 2 - bw / 2, firstY + (i - 1) * (bh + gap), bw, bh
+end
+
+-- Escena del cuarto: Yefferson despierta al amanecer.
+local function drawVictoryBedroom(a, wokeT, coverT)
+  local width, height = screenDims()
+  local woke = clamp(wokeT, 0, 1)
+  local cover = clamp(coverT or 1, 0, 1)
+  local OL = { 0.07, 0.05, 0.08, a }                         -- contorno oscuro común
+
+  -- Pared y piso de madera con tablones
+  love.graphics.setColor(0.13, 0.11, 0.15, a)
+  love.graphics.rectangle("fill", 0, 0, width, height)
+  local floorY = math.floor(height * 0.70)
+  love.graphics.setColor(0.22, 0.16, 0.14, a)
+  love.graphics.rectangle("fill", 0, floorY, width, height - floorY)
+  love.graphics.setColor(0.28, 0.20, 0.17, a)
+  love.graphics.rectangle("fill", 0, floorY, width, 5)                            -- zócalo
+  love.graphics.setColor(0.10, 0.08, 0.08, a * 0.45)
+  for i = 1, 7 do love.graphics.rectangle("fill", math.floor(width * i / 8), floorY + 5, 2, height - floorY) end
+
+  -- Ventana (arriba a la derecha): amanecer, crucetas, repisa y haz de luz
+  local ww, wh = math.floor(width * 0.22), math.floor(height * 0.30)
+  local wx, wy = math.floor(width * 0.62), math.floor(height * 0.12)
+  pxFrame(wx - 7, wy - 7, ww + 14, wh + 14, { 0.32, 0.23, 0.19, a }, OL, { 0.44, 0.31, 0.24, a })  -- marco
+  love.graphics.setColor(1.0, 0.87, 0.55, a)
+  love.graphics.rectangle("fill", wx, wy, ww, math.floor(wh * 0.5))               -- cielo alto
+  love.graphics.setColor(0.99, 0.65, 0.33, a)
+  love.graphics.rectangle("fill", wx, wy + math.floor(wh * 0.5), ww, math.ceil(wh * 0.5))  -- cielo cálido
+  local sux, suy = wx + ww * 0.5, wy + wh * 0.58
+  love.graphics.setColor(1.0, 0.95, 0.70, a * 0.45); pxDisc(sux, suy, 24, 3)       -- halo del sol
+  love.graphics.setColor(1.0, 0.98, 0.80, a);        pxDisc(sux, suy, 15, 3)       -- sol
+  love.graphics.setColor(0.18, 0.13, 0.14, a)                                      -- crucetas
+  love.graphics.rectangle("fill", math.floor(wx + ww / 2 - 1), wy, 3, wh)
+  love.graphics.rectangle("fill", wx, math.floor(wy + wh / 2 - 1), ww, 3)
+  pxFrame(wx - 12, wy + wh + 7, ww + 24, 11, { 0.34, 0.25, 0.21, a }, OL)          -- repisa
+  love.graphics.setColor(1.0, 0.84, 0.48, 0.10 * a)                                -- haz de luz
+  love.graphics.polygon("fill", wx, wy + wh, wx + ww, wy + wh, width * 0.52, height, width * 0.10, height)
+
+  -- Cama (vista 3/4, cabecera a la izquierda)
+  local bw, bh = math.floor(width * 0.42), math.floor(height * 0.16)
+  local bx, by = math.floor(width * 0.27), math.floor(height * 0.50)
+  love.graphics.setColor(OL)
+  love.graphics.rectangle("fill", bx + 8, by + bh, 13, 24)                         -- patas
+  love.graphics.rectangle("fill", bx + bw - 21, by + bh, 13, 24)
+  pxFrame(bx - 2, by - math.floor(bh * 0.55), 26, math.floor(bh * 1.55), { 0.36, 0.24, 0.18, a }, OL, { 0.48, 0.33, 0.24, a })  -- cabecera
+  pxFrame(bx, by + math.floor(bh * 0.42), bw, math.floor(bh * 0.62), { 0.30, 0.20, 0.16, a }, OL, { 0.40, 0.28, 0.22, a })       -- base
+  pxFrame(bx + 18, by + math.floor(bh * 0.12), bw - 22, math.floor(bh * 0.42), { 0.84, 0.82, 0.78, a }, OL)                       -- colchón
+  pxFrame(bx + 14, by + math.floor(bh * 0.04), math.floor(bw * 0.28), math.floor(bh * 0.34), { 0.95, 0.94, 0.90, a }, OL, { 1.0, 1.0, 0.98, a })  -- almohada (bajo la cabeza)
+
+  -- Yefferson en la cama. Acostado: la cabeza descansa en la almohada y el cuerpo es un
+  -- BULTO de sábana con volumen (hombro, cadera, rodillas, pies). Al despertar se incorpora.
+  local bedBoy = game.pajamaSprite or (game.playerSprites and game.playerSprites.front)
+  local function sstep(e0, e1, x) local t = clamp((x - e0) / (e1 - e0), 0, 1); return t * t * (3 - 2 * t) end
+  local lyingA = a * (1 - sstep(0.15, 0.78, woke))                                -- visible mientras duerme
+  local sitA   = a * sstep(0.22, 0.88, woke)                                      -- visible al despertar
+
+  local headX   = bx + math.floor(bw * 0.18)
+  local bottomY = by + math.floor(bh * 0.95)                                      -- borde frontal de la cama
+  local topRef  = by + math.floor(bh * 0.30)                                      -- nivel de sábana plana
+  local bodyX0  = bx + math.floor(bw * 0.26)
+  local bodyX1  = bx + math.floor(bw * 0.97)
+
+  -- ===== ACOSTADO =====
+  if lyingA > 0.01 then
+    local function bump(t, c, wdt, hgt) local d = (t - c) / wdt; return hgt * math.max(0, 1 - d * d) end
+    local peak = bh * 0.55
+    local cell = 3
+    local wlen = bodyX1 - bodyX0
+    for sx = bodyX0, bodyX1, cell do
+      local t = (sx - bodyX0) / wlen
+      local prof = 0.32
+        + bump(t, 0.09, 0.14, 0.60)   -- hombro
+        + bump(t, 0.48, 0.18, 0.30)   -- cadera
+        + bump(t, 0.74, 0.11, 0.44)   -- rodillas
+        + bump(t, 0.94, 0.06, 0.24)   -- pies
+      prof = math.min(prof, 1.0)
+      local reach = clamp((cover - (1 - t) * 0.5) / 0.5, 0, 1)                    -- la sábana sube de los pies a la cabeza
+      local hgt = math.floor(peak * prof * (0.22 + 0.78 * reach))
+      local colTop = topRef - hgt
+      love.graphics.setColor(0.42, 0.48, 0.68, lyingA)                            -- sábana
+      love.graphics.rectangle("fill", math.floor(sx), colTop, cell, bottomY - colTop)
+      love.graphics.setColor(0.56, 0.62, 0.82, lyingA)                            -- cresta iluminada
+      love.graphics.rectangle("fill", math.floor(sx), colTop, cell, 3)
+    end
+    love.graphics.setColor(0.28, 0.33, 0.50, lyingA)                              -- sombra del borde frontal
+    love.graphics.rectangle("fill", bodyX0, bottomY - 4, wlen, 4)
+    -- Cabeza descansando en la almohada (solo la cabeza del sprite)
+    if bedBoy then
+      local iw, ih = bedBoy:getDimensions()
+      local hf = 0.26
+      local q = love.graphics.newQuad(0, 0, iw, ih * hf, iw, ih)
+      local hsc = (bh * 0.42) / (ih * hf)
+      love.graphics.setColor(1, 1, 1, lyingA)
+      love.graphics.draw(bedBoy, q, headX, by + bh * 0.2, 0, hsc, hsc, iw / 2, ih * hf)
+    end
+    if woke < 0.5 then
+      love.graphics.setFont(game.fonts.title)
+      love.graphics.setColor(0.75, 0.80, 0.95, lyingA * (1 - woke * 2))
+      love.graphics.print("z Z", headX + bw * 0.10, by - bh * 0.4)
+    end
+  end
+
+  -- ===== DESPIERTO: se incorpora (pijama) y la sábana queda en el regazo =====
+  if sitA > 0.01 and bedBoy then
+    local iw, ih = bedBoy:getDimensions()
+    local visFrac = 0.40 + woke * 0.26
+    local q = love.graphics.newQuad(0, 0, iw, ih * visFrac, iw, ih)
+    local sc = (bh * 1.5) / ih
+    local cutY = by + bh * 0.30
+    love.graphics.setColor(1, 1, 1, sitA)
+    love.graphics.draw(bedBoy, q, bx + bw * 0.26, cutY, 0, sc, sc, iw / 2, ih * visFrac)
+    pxFrame(bx + math.floor(bw * 0.28), by + math.floor(bh * 0.30), math.floor(bw * 0.70), math.floor(bh * 0.66),
+      { 0.40, 0.46, 0.68, sitA }, { 0.07, 0.05, 0.08, sitA }, { 0.56, 0.62, 0.82, sitA })
+  end
+  love.graphics.setFont(game.fonts.body)
+  love.graphics.setColor(1.0, 0.92, 0.72, a * clamp(woke * 2, 0, 1))
+  love.graphics.printf("Amaneció. La pesadilla terminó.", 0, height * 0.86, width, "center")
+end
+
+local function drawVictory()
+  local width, height = screenDims()
+  local vt = (game.victory and game.victory.t) or 0
+  local DAWN0, DAWN1, ROOM0, PANEL0 = 0.3, 3.2, 3.9, VICTORY_PANEL_AT
+
+  -- 1) Amanecer sobre el campo congelado (los espantos se disuelven en la luz)
+  if vt < ROOM0 then
+    local dawn = clamp((vt - DAWN0) / (DAWN1 - DAWN0), 0, 1)
+    love.graphics.setColor(1.0, 0.78, 0.42, 0.82 * dawn)
+    love.graphics.rectangle("fill", 0, 0, width, height)
+    local flash = clamp(1 - vt / 0.6, 0, 1)
+    if flash > 0 then
+      love.graphics.setColor(1, 1, 1, flash)
+      love.graphics.rectangle("fill", 0, 0, width, height)
+    end
+    local sunY = height * (0.98 - dawn * 0.58)
+    love.graphics.setColor(1.0, 0.90, 0.55, 0.22 * dawn)
+    love.graphics.circle("fill", width / 2, sunY, 72 + dawn * 28)
+    love.graphics.setColor(1.0, 0.96, 0.72, 0.92 * dawn)
+    love.graphics.circle("fill", width / 2, sunY, 34 + dawn * 10)
+    love.graphics.setFont(game.fonts.title)
+    love.graphics.setColor(0.24, 0.17, 0.10, clamp((vt - 1.6) / 1.0, 0, 1))
+    love.graphics.printf("Venciste la pesadilla", 0, height * 0.28, width, "center")
+    if vt >= DAWN1 then                                                          -- fundido a negro
+      love.graphics.setColor(0, 0, 0, clamp((vt - DAWN1) / (ROOM0 - DAWN1), 0, 1))
+      love.graphics.rectangle("fill", 0, 0, width, height)
+    end
+  end
+
+  -- base negra estable para cuarto + resumen
+  if vt >= ROOM0 then
+    love.graphics.setColor(0, 0, 0, 1)
+    love.graphics.rectangle("fill", 0, 0, width, height)
+  end
+
+  -- 2) El cuarto: video del final (o cuarto procedural de respaldo si no hay video)
+  if vt >= ROOM0 and vt < PANEL0 then
+    local v = game.victoryVideo
+    if v and v ~= false then
+      local vw, vh = v:getWidth(), v:getHeight()
+      local s = math.max(width / vw, height / vh)              -- cubrir toda la pantalla
+      love.graphics.setColor(1, 1, 1, 1)
+      love.graphics.draw(v, (width - vw * s) / 2, (height - vh * s) / 2, 0, s, s)
+    else
+      local appear = clamp((vt - ROOM0) / 0.5, 0, 1)
+      local coverT = clamp((vt - ROOM0 - 0.3) / 1.1, 0, 1)
+      local wokeT  = clamp((vt - ROOM0 - 1.7) / 1.3, 0, 1)
+      drawVictoryBedroom(appear, wokeT, coverT)
+    end
+  end
+
+  -- 3) Resumen: los 6 espantos vencidos, medalla, bono y botones
+  if vt >= PANEL0 then
+    local a = clamp((vt - PANEL0) / 0.5, 0, 1)
+    local px, py, pw, ph = victoryPanelRect()
+    pxFrame(px, py, pw, ph, { 0.07, 0.08, 0.11, 0.99 * a }, { 0.98, 0.82, 0.35, 0.65 * a })
+
+    local cy = py + 18
+    love.graphics.setFont(game.fonts.title)
+    love.graphics.setColor(1.0, 0.86, 0.38, a)
+    love.graphics.printf("¡DESPERTASTE!", px, cy, pw, "center")
+    cy = cy + 36
+    love.graphics.setFont(game.fonts.small)
+    love.graphics.setColor(0.82, 0.86, 0.90, a)
+    love.graphics.printf("Venciste a los 6 espantos de la pesadilla", px, cy, pw, "center")
+    cy = cy + 24
+
+    -- chips de los 6 jefes (2 filas de 3) con su color y un ✓
+    local chipW, chipH, gap = 124, 30, 8
+    local startX = px + (pw - (chipW * 3 + gap * 2)) / 2
+    for i = 1, 6 do
+      local col = (VENEZUELAN_BOSSES[i] and VENEZUELAN_BOSSES[i].color) or { 0.8, 0.8, 0.8 }
+      local cx = startX + ((i - 1) % 3) * (chipW + gap)
+      local cyy = cy + math.floor((i - 1) / 3) * (chipH + gap)
+      pxFrame(cx, cyy, chipW, chipH, { col[1] * 0.32, col[2] * 0.32, col[3] * 0.32, a }, { col[1], col[2], col[3], 0.85 * a })
+      love.graphics.setColor(0.55, 0.95, 0.55, a)
+      love.graphics.setLineWidth(2)
+      love.graphics.line(cx + 8, cyy + chipH / 2 + 1, cx + 12, cyy + chipH / 2 + 5)
+      love.graphics.line(cx + 12, cyy + chipH / 2 + 5, cx + 18, cyy + chipH / 2 - 5)
+      love.graphics.setLineWidth(1)
+      love.graphics.setFont(game.fonts.small)
+      love.graphics.setColor(0.96, 0.96, 0.93, a)
+      love.graphics.printf(VICTORY_NAMES[i], cx + 23, cyy + chipH / 2 - 7, chipW - 27, "left")
+    end
+    cy = cy + 2 * (chipH + gap) + 6
+
+    -- medalla + texto
+    love.graphics.setFont(game.fonts.body)
+    local label = "Vencedor de la pesadilla"
+    local tw = game.fonts.body:getWidth(label)
+    local gx = px + pw / 2 - (tw + 24) / 2
+    love.graphics.setColor(0.98, 0.80, 0.28, a)
+    pxDisc(gx + 8, cy + 9, 8, 2)
+    love.graphics.setColor(1.0, 0.95, 0.60, a)
+    pxDisc(gx + 6, cy + 7, 3, 2)
+    love.graphics.setColor(0.98, 0.86, 0.42, a)
+    love.graphics.print(label, gx + 24, cy)
+    cy = cy + 26
+
+    local secs = math.floor(game.elapsed or 0)
+    love.graphics.setFont(game.fonts.small)
+    love.graphics.setColor(0.72, 0.80, 0.82, a)
+    love.graphics.printf(string.format("Oleada %d   ·   %02d:%02d   ·   %s", game.wave or 30,
+      math.floor(secs / 60), secs % 60, curDiff().name), px, cy, pw, "center")
+    cy = cy + 18
+    love.graphics.setFont(game.fonts.body)
+    love.graphics.setColor(0.98, 0.86, 0.35, a)
+    love.graphics.printf("+" .. (game.lochasGanadas or 0) .. " lochas", px, cy, pw, "center")
+
+    -- botones
+    local labels = { "Seguir soñando", "Volver al menú" }
+    local fills = { { 0.30, 0.17, 0.44 }, { 0.14, 0.20, 0.22 } }
+    local borders = { { 0.82, 0.52, 0.98 }, { 0.5, 0.72, 0.6 } }
+    for i = 1, 2 do
+      local bx, by, bw, bh = victoryButtonRect(i)
+      pxFrame(bx, by, bw, bh, { fills[i][1], fills[i][2], fills[i][3], a }, { borders[i][1], borders[i][2], borders[i][3], 0.78 * a })
+      love.graphics.setFont(game.fonts.button)
+      love.graphics.setColor(0.97, 0.97, 0.95, a)
+      love.graphics.printf(labels[i], bx, by + bh / 2 - 10, bw, "center")
+    end
+  end
+
+  -- pista para saltar la cinemática
+  if vt < PANEL0 then
+    love.graphics.setFont(game.fonts.small)
+    love.graphics.setColor(1, 1, 1, 0.42)
+    love.graphics.printf("toca para continuar", 0, height - 28, width, "center")
+  end
+  love.graphics.setColor(1, 1, 1, 1)
+end
+
 local function drawGameOver()
   local width, height = screenDims()
   local bData = game.lastBossData
@@ -6550,12 +6874,7 @@ local function drawGameOver()
   local panelY = height / 2 - panelH / 2 + rise
 
   -- Panel con borde en el color del jefe
-  love.graphics.setColor(0.05, 0.07, 0.09, 0.97 * a)
-  love.graphics.rectangle("fill", panelX, panelY, panelW, panelH, 12, 12)
-  love.graphics.setColor(bCol[1], bCol[2], bCol[3], 0.55 * a)
-  love.graphics.setLineWidth(2)
-  love.graphics.rectangle("line", panelX, panelY, panelW, panelH, 12, 12)
-  love.graphics.setLineWidth(1)
+  pxFrame(panelX, panelY, panelW, panelH, { 0.05, 0.07, 0.09, 0.97 * a }, { bCol[1], bCol[2], bCol[3], 0.55 * a })
 
   local cursorY = panelY + 24
 
@@ -6604,10 +6923,7 @@ local function drawGameOver()
   -- Boton de reinicio
   local btnW, btnH = 240, 46
   local btnX = width / 2 - btnW / 2
-  love.graphics.setColor(0.2, 0.43, 0.28, a)
-  love.graphics.rectangle("fill", btnX, cursorY, btnW, btnH, 8, 8)
-  love.graphics.setColor(0.48, 0.89, 0.60, 0.7 * a)
-  love.graphics.rectangle("line", btnX, cursorY, btnW, btnH, 8, 8)
+  pxFrame(btnX, cursorY, btnW, btnH, { 0.2, 0.43, 0.28, a }, { 0.48, 0.89, 0.60, 0.7 * a })
   love.graphics.setFont(game.fonts.button)
   love.graphics.setColor(0.96, 0.97, 0.95, a)
   love.graphics.printf("Otra vez, pues  [R]", btnX, cursorY + 14, btnW, "center")
@@ -6833,6 +7149,31 @@ local function drawUpgradeIcon(id, cx, cy, col)
   end
 end
 
+-- Pixela cualquier icono de mejora: lo dibuja en un canvas de baja resolución y lo
+-- reescala con nearest (bloques de ICON_PF px), para no editar los ~30 iconos a mano.
+local ICON_PF = 2
+local function drawUpgradeIconPx(id, cx, cy, col)
+  if not game.iconCv then
+    game.iconCv = love.graphics.newCanvas(48, 48)
+    game.iconCv:setFilter("nearest", "nearest")
+  end
+  local cv = game.iconCv
+  local prev = love.graphics.getCanvas()
+  local pr, pg, pb, pa = love.graphics.getColor()
+  love.graphics.setCanvas(cv)
+  love.graphics.clear(0, 0, 0, 0)
+  love.graphics.push()
+  love.graphics.origin()
+  love.graphics.translate(24, 24)
+  love.graphics.scale(1 / ICON_PF, 1 / ICON_PF)
+  drawUpgradeIcon(id, 0, 0, col)
+  love.graphics.pop()
+  love.graphics.setCanvas(prev)
+  love.graphics.setColor(1, 1, 1, pa)
+  love.graphics.draw(cv, cx, cy, 0, ICON_PF, ICON_PF, 24, 24)
+  love.graphics.setColor(pr, pg, pb, pa)
+end
+
 local function drawUpgradeMenu()
   local width, height = screenDims()
   local mx, my = love.mouse.getPosition()
@@ -6892,13 +7233,13 @@ local function drawUpgradeMenu()
         local gp = 0.55 + 0.45 * math.sin(T * 3)
         love.graphics.setBlendMode("add")
         love.graphics.setColor(catColor[1], catColor[2], catColor[3], (isBossCard and 0.13 or 0.07) * gp)
-        love.graphics.rectangle("fill", cx - 12, oy - 12, cw + 24, ch + 24, 18, 18)
+        love.graphics.rectangle("fill", cx - 12, oy - 12, cw + 24, ch + 24)
         love.graphics.setBlendMode("alpha")
       end
 
       -- Sombra
       love.graphics.setColor(0.0, 0.0, 0.0, 0.55)
-      love.graphics.rectangle("fill", cx, oy + 8, cw, ch, 14, 14)
+      love.graphics.rectangle("fill", math.floor(cx), math.floor(oy + 8), math.floor(cw), math.floor(ch))
 
       -- Fondo
       if isBossCard then
@@ -6908,16 +7249,16 @@ local function drawUpgradeMenu()
       else
         love.graphics.setColor(0.04, 0.08, 0.08, 0.93)
       end
-      love.graphics.rectangle("fill", cx, oy, cw, ch, 12, 12)
+      love.graphics.rectangle("fill", math.floor(cx), math.floor(oy), math.floor(cw), math.floor(ch))
 
       -- Borde (doble y ornamentado en las de jefe)
       love.graphics.setLineWidth(isBossCard and 3 or (isHover and 2 or 1))
       love.graphics.setColor(catColor[1], catColor[2], catColor[3], isBossCard and 0.95 or (isHover and 0.95 or 0.40))
-      love.graphics.rectangle("line", cx, oy, cw, ch, 12, 12)
+      love.graphics.rectangle("line", math.floor(cx), math.floor(oy), math.floor(cw), math.floor(ch))
       if isBossCard then
         love.graphics.setLineWidth(1)
         love.graphics.setColor(gold[1], gold[2], gold[3], 0.55)
-        love.graphics.rectangle("line", cx + 4, oy + 4, cw - 8, ch - 8, 9, 9)
+        love.graphics.rectangle("line", cx + 4, oy + 4, cw - 8, ch - 8)
         for _, cnr in ipairs({ { cx + 11, oy + 11 }, { cx + cw - 11, oy + 11 }, { cx + 11, oy + ch - 11 }, { cx + cw - 11, oy + ch - 11 } }) do
           local dxp, dyp = cnr[1], cnr[2]
           love.graphics.setColor(gold[1], gold[2], gold[3], 0.9)
@@ -6926,7 +7267,7 @@ local function drawUpgradeMenu()
       else
         -- Cabecera tintada con el color de la categoría
         love.graphics.setColor(catColor[1], catColor[2], catColor[3], isHover and 0.16 or 0.09)
-        love.graphics.rectangle("fill", cx + 3, oy + 3, cw - 6, 40, 10, 10)
+        love.graphics.rectangle("fill", cx + 3, oy + 3, cw - 6, 40)
         love.graphics.setColor(catColor[1], catColor[2], catColor[3], 0.30)
         love.graphics.line(cx + 10, oy + 42, cx + cw - 10, oy + 42)
         -- Marcas de esquina en L
@@ -6945,9 +7286,9 @@ local function drawUpgradeMenu()
       local bH = 20
       local bX, bY = math.floor(cx + cw / 2 - bW / 2), oy + 14
       love.graphics.setColor(catColor[1], catColor[2], catColor[3], 0.20)
-      love.graphics.rectangle("fill", bX, bY, bW, bH, 10, 10)
+      love.graphics.rectangle("fill", bX, bY, bW, bH)
       love.graphics.setColor(catColor[1], catColor[2], catColor[3], 0.90)
-      love.graphics.rectangle("line", bX, bY, bW, bH, 10, 10)
+      love.graphics.rectangle("line", bX, bY, bW, bH)
       love.graphics.setColor(catColor[1], catColor[2], catColor[3], 1.0)
       love.graphics.printf(opt.category, bX, bY + 4, bW, "center")
 
@@ -6963,11 +7304,9 @@ local function drawUpgradeMenu()
         end
       end
       love.graphics.setColor(catColor[1], catColor[2], catColor[3], isHover and 0.28 or 0.14)
-      love.graphics.circle("fill", emblemX, emblemY, 26)
+      pxDisc(emblemX, emblemY, 26, 3)
       love.graphics.setColor(catColor[1], catColor[2], catColor[3], isHover and 0.90 or 0.50)
-      love.graphics.setLineWidth(isBossCard and 2 or 1)
-      love.graphics.circle("line", emblemX, emblemY, 26)
-      love.graphics.setLineWidth(1)
+      pxRing(emblemX, emblemY, 26, 3, isBossCard and 4 or 3)
       if not isBossCard then
         -- Marcas alrededor del emblema
         love.graphics.setColor(catColor[1], catColor[2], catColor[3], isHover and 0.80 or 0.45)
@@ -6977,7 +7316,7 @@ local function drawUpgradeMenu()
         end
       end
 
-      drawUpgradeIcon(opt.id, emblemX, emblemY, catColor)
+      drawUpgradeIconPx(opt.id, emblemX, emblemY, catColor)
 
       -- Nombre de la habilidad
       love.graphics.setFont(game.fonts.button)
@@ -7000,14 +7339,14 @@ local function drawUpgradeMenu()
       local btnX, btnY = math.floor(cx + 16), math.floor(oy + ch - 46)
       if isHover then
         love.graphics.setColor(catColor[1], catColor[2], catColor[3], 0.95)
-        love.graphics.rectangle("fill", btnX, btnY, btnW, btnH, 8, 8)
+        love.graphics.rectangle("fill", btnX, btnY, btnW, btnH)
         love.graphics.setColor(0.04, 0.08, 0.06)
         love.graphics.printf("AGARRA  [" .. i .. "]", btnX, btnY + 7, btnW, "center")
       else
         love.graphics.setColor(0.12, 0.26, 0.18, 0.9)
-        love.graphics.rectangle("fill", btnX, btnY, btnW, btnH, 8, 8)
+        love.graphics.rectangle("fill", btnX, btnY, btnW, btnH)
         love.graphics.setColor(catColor[1], catColor[2], catColor[3], 0.55)
-        love.graphics.rectangle("line", btnX, btnY, btnW, btnH, 8, 8)
+        love.graphics.rectangle("line", btnX, btnY, btnW, btnH)
         love.graphics.setColor(0.90, 0.96, 0.92)
         love.graphics.printf("AGARRA  [" .. i .. "]", btnX, btnY + 7, btnW, "center")
       end
@@ -7018,10 +7357,7 @@ local function drawUpgradeMenu()
   if (game.rerollsLeft or 0) > 0 then
     local rx, ry, rw, rh = rerollButtonRect()
     local rhov = (not game.realMobile) and isInsideRect(mx, my, rx, ry, rw, rh)
-    love.graphics.setColor(0.10, 0.18, 0.28, 0.92)
-    love.graphics.rectangle("fill", rx, ry, rw, rh, 8, 8)
-    love.graphics.setColor(0.45, 0.80, 0.95, rhov and 0.95 or 0.6)
-    love.graphics.rectangle("line", rx, ry, rw, rh, 8, 8)
+    pxFrame(rx, ry, rw, rh, { 0.10, 0.18, 0.28, 0.92 }, { 0.45, 0.80, 0.95, rhov and 0.95 or 0.6 })
     love.graphics.setFont(game.fonts.small)
     love.graphics.setColor(0.85, 0.95, 1.0)
     love.graphics.printf("Rerollar (" .. game.rerollsLeft .. ")  [R]", rx, ry + rh / 2 - 8, rw, "center")
@@ -7080,6 +7416,29 @@ function love.load()
     for i = 1, 6 do sp.walk[i] = L("assets/player/boy_walk" .. i .. ".png") end
     for i = 1, 4 do sp.throw[i] = L("assets/player/boy_throw" .. i .. ".png") end
     if okAll then game.playerSprites = sp end
+  end
+
+  -- Sprite de la bestia del Cambiaformas (forma en la que se transforma el jugador)
+  do
+    local okb, beastImg = pcall(love.graphics.newImage, "assets/player/beast_cabrio.png")
+    if okb and beastImg then beastImg:setFilter("nearest", "nearest"); game.beastSprite = beastImg end
+  end
+  -- Sprite pixel-art del niño sentado (portada)
+  do
+    local oks, sitImg = pcall(love.graphics.newImage, "assets/player/boy_sitting.png")
+    if oks and sitImg then sitImg:setFilter("nearest", "nearest"); game.sittingSprite = sitImg end
+    local okc, scImg = pcall(love.graphics.newImage, "assets/player/boy_scared.png")
+    if okc and scImg then scImg:setFilter("nearest", "nearest"); game.scaredSprite = scImg end
+    local okp, pjImg = pcall(love.graphics.newImage, "assets/player/boy_pajama.png")
+    if okp and pjImg then pjImg:setFilter("nearest", "nearest"); game.pajamaSprite = pjImg end
+  end
+  -- Caritas pixel-art de los jefes (iconos de habilidad)
+  do
+    game.faceSprites = {}
+    for _, k in ipairs({ "silbon", "llorona", "cabron", "duendes", "animas", "brujas" }) do
+      local okf, fimg = pcall(love.graphics.newImage, "assets/abilities/face_" .. k .. ".png")
+      if okf and fimg then fimg:setFilter("nearest", "nearest"); game.faceSprites[k] = fimg end
+    end
   end
 
   -- Sprites pixel-art de las estirpes de monstruos (4 variantes x 4 cuadros)
@@ -7163,7 +7522,7 @@ end
 -- El niño se acuesta, sueña, y a través de sus sueños batalla con las leyendas.
 local function startIntro()
   if game.introVideo == nil then
-    local ok, v = pcall(love.graphics.newVideo, "assets/intro.ogv")
+    local ok, v = pcall(love.graphics.newVideo, "assets/intro.ogv", { audio = true })
     game.introVideo = (ok and v) or false
   end
   if not game.introVideo then
@@ -7175,7 +7534,7 @@ local function startIntro()
   v:play()
   game.introStarted = love.timer.getTime()
   game.state = "intro"
-  Audio.setScene("menu")             -- mantiene el ambiente del menú bajo la intro
+  Audio.stopMusic()                  -- silencia la música: suena solo el audio del video
 end
 
 local function finishIntro()
@@ -7235,7 +7594,7 @@ function love.update(dt)
     local pos = (v and v.tell) and v:tell() or 0        -- posición de reproducción (s)
     -- termina al llegar casi al final, o por tope de seguridad (no por isPlaying,
     -- que puede dar un falso 'false' momentáneo durante la decodificación)
-    if (not v) or (elapsed > 1.0 and pos >= 11.0) or elapsed > 11.8 then
+    if (not v) or (elapsed > 0.8 and pos >= 4.9) or elapsed > 6.0 then
       finishIntro()
     end
     return
@@ -7244,6 +7603,20 @@ function love.update(dt)
     updateGame(dt)
   else
     game.menuTime = (game.menuTime or 0) + dt
+  end
+  if game.state == "victory" and game.victory then
+    game.victory.t = (game.victory.t or 0) + dt       -- avanza la cinemática del final
+    local v = game.victoryVideo
+    if v and v ~= false then
+      local vt = game.victory.t
+      if vt >= 3.9 and vt < VICTORY_PANEL_AT and not game.victory.vidOn then
+        pcall(function() v:rewind() end); v:play()    -- arranca al entrar al cuarto (ROOM0=3.9)
+        game.victory.vidOn = true
+        Audio.stopMusic()                             -- deja sonar solo el audio del video
+      elseif vt >= VICTORY_PANEL_AT and game.victory.vidOn then
+        pcall(function() v:pause() end); game.victory.vidOn = false
+      end
+    end
   end
 
   -- Reacciones de audio centralizadas (daño, miedo alto, game over)
@@ -7291,20 +7664,20 @@ function love.draw()
   else
     drawWorld()
     drawNightVignette()
-    if game.state ~= "gameover" then drawHud() end   -- HUD oculto en la cinemática de derrota
+    if game.state ~= "gameover" and game.state ~= "victory" then drawHud() end   -- HUD oculto en las cinemáticas
     if game.state == "playing" then
       local pbx, pby, pbw, pbh = pauseBtnRect()
-      love.graphics.setColor(0.06, 0.10, 0.09, 0.82)
-      love.graphics.rectangle("fill", pbx, pby, pbw, pbh, 8, 8)
-      love.graphics.setColor(0.45, 0.80, 0.55, 0.75)
-      love.graphics.rectangle("line", pbx, pby, pbw, pbh, 8, 8)
+      pxFrame(pbx, pby, pbw, pbh, { 0.06, 0.10, 0.09, 0.9 }, { 0.45, 0.80, 0.55, 0.75 })
       love.graphics.setColor(0.85, 0.95, 0.90)
-      love.graphics.rectangle("fill", pbx + pbw / 2 - 7, pby + pbh / 2 - 8, 4, 16, 1, 1)
-      love.graphics.rectangle("fill", pbx + pbw / 2 + 3, pby + pbh / 2 - 8, 4, 16, 1, 1)
+      love.graphics.rectangle("fill", math.floor(pbx + pbw / 2 - 7), math.floor(pby + pbh / 2 - 8), 4, 16)
+      love.graphics.rectangle("fill", math.floor(pbx + pbw / 2 + 3), math.floor(pby + pbh / 2 - 8), 4, 16)
+      if game.tutorial then drawTutorial() end
     elseif game.state == "upgrade" then
       drawUpgradeMenu()
     elseif game.state == "gameover" then
       drawGameOver()
+    elseif game.state == "victory" then
+      drawVictory()
     elseif game.state == "paused" then
       drawPauseMenu()
     elseif game.state == "abilities" then
@@ -7314,6 +7687,23 @@ function love.draw()
     end
   end
   love.graphics.pop()
+end
+
+-- Toque/clic en la pantalla de victoria: salta la cinemática o pulsa un botón.
+local function victoryButtonPress(x, y)
+  local vt = (game.victory and game.victory.t) or 0
+  if vt < VICTORY_PANEL_AT then
+    if game.victory then game.victory.t = VICTORY_PANEL_AT end       -- saltar a el resumen
+    return
+  end
+  for i = 1, 2 do
+    local bx, by, bw, bh = victoryButtonRect(i)
+    if isInsideRect(x, y, bx, by, bw, bh) then
+      if i == 1 then triggerWaveUpgrade()                            -- Seguir soñando (Pesadilla sin fin)
+      else game.state = "menu"; game.uiCooldown = 0.2; Audio.setScene("menu") end
+      return
+    end
+  end
 end
 
 function love.keypressed(key)
@@ -7339,6 +7729,15 @@ function love.keypressed(key)
     end
   elseif game.state == "gameover" and (key == "r" or key == "return") then
     if gameOverElapsed() > 1.35 then resetGame() end
+  elseif game.state == "victory" then
+    local vt = (game.victory and game.victory.t) or 0
+    if vt < VICTORY_PANEL_AT then
+      if game.victory then game.victory.t = VICTORY_PANEL_AT end
+    elseif key == "1" or key == "return" or key == "space" then
+      triggerWaveUpgrade()
+    elseif key == "2" or key == "escape" then
+      game.state = "menu"; game.uiCooldown = 0.2; Audio.setScene("menu")
+    end
   elseif game.state == "upgrade" then
     if key == "1" or key == "kp1" then
       selectUpgrade(1)
@@ -7411,6 +7810,9 @@ function love.mousepressed(x, y, button)
   elseif game.state == "gameover" and button == 1 then
     if gameOverElapsed() > 1.35 then resetGame() end
     return
+  elseif game.state == "victory" and button == 1 then
+    victoryButtonPress(x, y)
+    return
   elseif game.state == "upgrade" and button == 1 then
     if (game.rerollsLeft or 0) > 0 then
       local rx, ry, rw, rh = rerollButtonRect()
@@ -7431,6 +7833,10 @@ function love.mousepressed(x, y, button)
   if button == 1 then
     local pbx, pby, pbw, pbh = pauseBtnRect()
     if isInsideRect(x, y, pbx, pby, pbw, pbh) then pauseGame(); return end
+    if game.tutorial then
+      local sx, sy, sw, sh = tutorialSkipRect()
+      if isInsideRect(x, y, sx, sy, sw, sh) then finishTutorial(); return end
+    end
     if tryActivateAbility(x, y) then return end
   end
 
@@ -7523,6 +7929,9 @@ function love.touchpressed(id, x, y)
   elseif game.state == "gameover" then
     if gameOverElapsed() > 1.35 then resetGame() end
     return
+  elseif game.state == "victory" then
+    victoryButtonPress(screenX, screenY)
+    return
   elseif game.state == "upgrade" then
     if (game.rerollsLeft or 0) > 0 then
       local rx, ry, rw, rh = rerollButtonRect()
@@ -7542,6 +7951,10 @@ function love.touchpressed(id, x, y)
 
   local pbx, pby, pbw, pbh = pauseBtnRect()
   if isInsideRect(screenX, screenY, pbx, pby, pbw, pbh) then pauseGame(); return end
+  if game.tutorial then
+    local sx, sy, sw, sh = tutorialSkipRect()
+    if isInsideRect(screenX, screenY, sx, sy, sw, sh) then finishTutorial(); return end
+  end
   if tryActivateAbility(screenX, screenY) then return end
 
   -- Joystick flotante: la mitad de pantalla decide el lado y aparece bajo el pulgar
