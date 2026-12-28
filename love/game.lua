@@ -35,7 +35,7 @@ local BOSS_LEGENDARY_SKILLS = {
     category = "HABILIDAD DE JEFE",
     icon = "[GARRAS]",
     color = { 1.00, 0.35, 0.28 },
-    desc = "Habilidad activa: toca su botón para transformarte en bestia y embestir en línea, atropellando y dañando a todo lo que cruzas. Recarga: 10s.",
+    desc = "Habilidad activa: te vuelves bestia por 8s y corres más rápido. Toca EMBESTIR para abalanzarte hacia donde apuntas y atropellar a todos. Recarga: 12s.",
     apply = function(player, game)
       player.bossSkills = player.bossSkills or {}
       player.bossSkills["boss_cabron"] = true
@@ -88,7 +88,7 @@ local BOSS_LEGENDARY_SKILLS = {
 local ABILITY_DEFS = {
   { key = "silbon",  bossId = "el_silbon",  name = "Silbón",       color = { 0.96, 0.85, 0.35 }, cooldown = 14 },
   { key = "llorona", bossId = "la_llorona", name = "Llorona",      color = { 0.45, 0.85, 1.00 }, cooldown = 11 },
-  { key = "cabron",  bossId = "el_cabron",  name = "Cambiaformas", color = { 1.00, 0.35, 0.28 }, cooldown = 10 },
+  { key = "cabron",  bossId = "el_cabron",  name = "Cambiaformas", color = { 1.00, 0.35, 0.28 }, cooldown = 12 },
   { key = "duendes", bossId = "duendes",    name = "Duendes",      color = { 0.48, 0.95, 0.45 }, cooldown = 7  },
   { key = "animas",  bossId = "las_animas", name = "Ánimas",       color = { 1.00, 0.95, 0.60 }, cooldown = 9  },
   { key = "brujas",  bossId = "brujas",     name = "Brujas",       color = { 0.88, 0.48, 0.98 }, cooldown = 8  },
@@ -445,6 +445,13 @@ local function abilityButtonRect(i)
   local ring = r + ABILITY_BTN_R + 18
   local a = ABILITY_ANGLES[i] or math.rad(200)
   return cx + math.cos(a) * ring, cy + math.sin(a) * ring, ABILITY_BTN_R
+end
+
+-- Botón de EMBESTIR: solo existe mientras eres bestia, por fuera del arco de habilidades
+local function beastDashButtonRect()
+  local cx, cy, r = rightStickRef()
+  local ring, a = r + 116, math.rad(207)
+  return cx + math.cos(a) * ring, cy + math.sin(a) * ring, 34
 end
 
 local function joystickValue(x, y, centerX, centerY, radius)
@@ -862,6 +869,7 @@ end
 
 local function triggerWaveUpgrade()
   game.state = "upgrade"
+  game.uiCooldown = 0.4                          -- que un toque de combate no elija carta sin querer
   game.upgradeOptions = pick3RandomUpgrades()
   game.rerollsLeft = game.rerollBase or 0        -- Buena estrella: rerolls de esta oleada
 end
@@ -1186,43 +1194,106 @@ local function updateKeyboardInput()
   elseif mouseAim then
     aimX, aimY = mouseAim.x, mouseAim.y
   elseif game.mouseFiring and love.mouse.isDown(1) then
-    local screenX, screenY = love.mouse.getPosition()
+    local screenX, screenY = toVirtual(love.mouse.getPosition())
     aimX = screenX + (game.cameraX or 0) - game.player.x
     aimY = screenY + (game.cameraY or 0) - game.player.y
   end
   game.aimInput.x, game.aimInput.y = normalized(aimX, aimY)
 end
 
-local function movePlayer(dt)
-  local player = game.player
-  -- Embestida bestial del Cambiaformas: toma el control del movimiento
-  local bd = player.beastDash
-  if bd then
-    if (bd.morph or 0) > 0 then
-      bd.morph = bd.morph - dt            -- transformándose: quieto un instante
-      player.isMoving = false
-      return
-    end
-    bd.time = bd.time - dt
-    if bd.time <= 0 then player.beastDash = nil; return end
-    player.facingX, player.facingY = bd.dirX, bd.dirY
-    player.isMoving = true
-    player.x = clamp(player.x + bd.dirX * bd.speed * dt, player.width / 2, game.worldWidth - player.width / 2)
-    player.y = clamp(player.y + bd.dirY * bd.speed * dt, player.height, game.worldHeight)
-    for _, enemy in ipairs(game.enemies) do
-      if not bd.hit[enemy] and length(player.x - enemy.x, player.y - enemy.y) < (bd.radius or 34) then
-        bd.hit[enemy] = true
-        enemy.hp = (enemy.hp or 1) - bd.dmg
-        enemy.hitFlash = 0.3
-        enemy.stunTimer = math.max(enemy.stunTimer or 0, 0.8)
-        local px, py = enemy.x - player.x, enemy.y - player.y
-        local d = length(px, py); d = d > 0 and d or 1
-        enemy.x = clamp(enemy.x + (px / d) * 55, 20, game.worldWidth - 20)
-        enemy.y = clamp(enemy.y + (py / d) * 55, 40, game.worldHeight - 20)
-      end
-    end
+local BEAST_MORPH = 0.35   -- segundos que tarda el niño en volverse bestia
+
+-- Se abalanza hacia donde apunta la flecha de la bestia (si la embestida está lista)
+local function startBeastDash()
+  local b = game.player.beast
+  if not b or b.morph > 0 or b.dashCD > 0 or game.player.beastDash then
+    Audio.playSfx("uiClick", 0.35)
     return
   end
+  local time = b.evo and 0.58 or 0.48
+  b.dashCD = b.evo and 1.3 or 1.6
+  game.player.beastDash = {
+    dirX = b.aimX, dirY = b.aimY,
+    windup = 0.12,                -- se agazapa antes de saltar
+    time = time, total = time,
+    speed = b.evo and 640 or 560, -- media: arranca a 1.5x y frena a 0.5x
+    dmg = b.evo and 8 or 5,
+    radius = b.evo and 54 or 44,
+    dust = 0, hit = {},
+  }
+  Audio.playSfx("boss_cambiaformas", 0.6)
+end
+
+-- Forma de bestia: reloj, puntería y embestida. Devuelve true si controla el movimiento.
+local function updateBeast(player, dt)
+  local b, bd = player.beast, player.beastDash
+  -- La puntería se recuerda un momento: en el teléfono hay que soltar el stick para tocar el botón
+  local ax, ay = game.aimInput.x, game.aimInput.y
+  b.aimHold = b.aimHold - dt
+  if length(ax, ay) > 0.2 then
+    b.aimHold = 1.0
+  elseif b.aimHold <= 0 then
+    ax, ay = player.facingX, player.facingY
+  else
+    ax, ay = b.aimX, b.aimY
+  end
+  local m = length(ax, ay)
+  if m > 0 then b.aimX, b.aimY = ax / m, ay / m end
+
+  if b.morph > 0 then
+    b.morph = b.morph - dt
+    player.isMoving = false
+    return true
+  end
+  b.time = b.time - dt
+  b.dashCD = math.max(0, b.dashCD - dt)
+
+  if not bd then
+    if b.time <= 0 then            -- vuelve a ser niño; aquí empieza a contar la recarga
+      player.beast = nil
+      table.insert(game.bossEffects, { kind = "dust_burst", x = player.x, y = player.y - 14, color = { 0.7, 0.4, 0.25 }, radius = 10, maxRadius = 46, life = 0.5 })
+    end
+    return false
+  end
+
+  if bd.windup > 0 then
+    bd.windup = bd.windup - dt
+    player.isMoving = false
+    return true
+  end
+  bd.time = bd.time - dt
+  if bd.time <= 0 then player.beastDash = nil; return true end
+  player.facingX, player.facingY = bd.dirX, bd.dirY
+  player.isMoving = true
+  player.walkTimer = (player.walkTimer or 0) + dt * 30
+  local step = bd.speed * (0.5 + bd.time / bd.total) * dt
+  player.x = clamp(player.x + bd.dirX * step, player.width / 2, game.worldWidth - player.width / 2)
+  player.y = clamp(player.y + bd.dirY * step, player.height, game.worldHeight)
+  bd.dust = bd.dust - dt
+  if bd.dust <= 0 then
+    bd.dust = 0.07
+    table.insert(game.bossEffects, { kind = "dust_burst", x = player.x, y = player.y, color = { 0.6, 0.45, 0.3 }, radius = 6, maxRadius = 24, life = 0.4 })
+  end
+  for _, enemy in ipairs(game.enemies) do
+    if not bd.hit[enemy] and length(player.x - enemy.x, player.y - enemy.y) < bd.radius + (enemy.width or 20) / 2 then
+      bd.hit[enemy] = true
+      enemy.hp = (enemy.hp or 1) - bd.dmg
+      enemy.hitFlash = 0.3
+      enemy.stunTimer = math.max(enemy.stunTimer or 0, enemy.isBoss and 0.3 or 0.8)
+      game.screenShake = math.max(game.screenShake or 0, 0.2)
+      Audio.playSfx("roar", 0.7)
+      local px, py = enemy.x - player.x, enemy.y - player.y
+      local d = length(px, py); d = d > 0 and d or 1
+      enemy.x = clamp(enemy.x + (px / d) * 55, 20, game.worldWidth - 20)
+      enemy.y = clamp(enemy.y + (py / d) * 55, 40, game.worldHeight - 20)
+    end
+  end
+  return true
+end
+
+local function movePlayer(dt)
+  local player = game.player
+  if player.beast and updateBeast(player, dt) then return end
   local dx, dy = normalized(game.moveInput.x, game.moveInput.y)
   if dx ~= 0 or dy ~= 0 then
     player.facingX, player.facingY = dx, dy
@@ -1231,19 +1302,21 @@ local function movePlayer(dt)
   else
     player.isMoving = false
   end
-  local speed = player.speed or 160
+  local speed = (player.speed or 160) * (player.beast and 1.35 or 1)
   local nextX = clamp(player.x + dx * speed * dt, player.width / 2, game.worldWidth - player.width / 2)
   local nextY = clamp(player.y + dy * speed * dt, player.height, game.worldHeight)
 
+  -- Un árbol en el que ya estás metido (embestida o salto duende) no frena: si no, quedas atrapado
+  local x0, y0 = player.x, player.y
   local blocked = false
   for _, tree in ipairs(game.trees) do
-    if treeBlocksPlayer(tree, nextX, player.y) then blocked = true; break end
+    if treeBlocksPlayer(tree, nextX, y0) and not treeBlocksPlayer(tree, x0, y0) then blocked = true; break end
   end
   if not blocked then player.x = nextX end
 
   blocked = false
   for _, tree in ipairs(game.trees) do
-    if treeBlocksPlayer(tree, player.x, nextY) then blocked = true; break end
+    if treeBlocksPlayer(tree, player.x, nextY) and not treeBlocksPlayer(tree, x0, y0) then blocked = true; break end
   end
   if not blocked then player.y = nextY end
 end
@@ -1338,21 +1411,9 @@ local function fireAbility(def)
   elseif key == "cabron" then
     Audio.playSfx("boss_cambiaformas", 0.9)
     g.screenShake = 0.4
-    addFloatingText(evo and "¡BESTIA DESATADA!" or "¡BESTIA EMBISTE!", player.x, player.y - 45, def.color)
-    -- Transformación en bestia + embestida en línea (atropella y daña a todo lo que cruza)
-    local ax, ay = g.aimInput.x, g.aimInput.y
-    if ax * ax + ay * ay < 0.04 then ax, ay = player.facingX or 0, player.facingY or 1 end
-    local m = length(ax, ay); if m > 0 then ax, ay = ax / m, ay / m end
-    player.beastDash = {
-      dirX = ax, dirY = ay,
-      morph = 0.20,                 -- animación del niño volviéndose bestia
-      time = evo and 0.55 or 0.42,  -- duración de la embestida
-      speed = evo and 920 or 740,
-      dmg = evo and 15 or 8,
-      radius = evo and 42 or 34,
-      hit = {},
-      evo = evo,
-    }
+    addFloatingText(evo and "¡BESTIA DESATADA!" or "¡TE VOLVISTE BESTIA!", player.x, player.y - 45, def.color)
+    local time = evo and 11 or 8
+    player.beast = { morph = BEAST_MORPH, time = time, total = time, dashCD = 0, aimHold = 0, aimX = 0, aimY = 1, evo = evo }
     table.insert(g.bossEffects, { kind = "ability_burst", color = def.color, x = player.x, y = player.y, radius = 8, maxRadius = 60, life = 0.35 })
   elseif key == "duendes" then
     Audio.playSfx("boss_duendes", 0.9)
@@ -1421,6 +1482,10 @@ local function tryActivateAbility(vx, vy)
   local p = game.player
   local cd, eq = p.abilityCD, p.equipped
   if not cd or not eq then return false end
+  if p.beast then
+    local bx, by, br = beastDashButtonRect()
+    if length(vx - bx, vy - by) <= br + 6 then startBeastDash(); return true end
+  end
   for i = 1, #eq do
     local def = ABILITY_BY_KEY[eq[i]]
     if def then
@@ -1933,6 +1998,79 @@ local function updateTutorial(dt)
   end
 end
 
+-- Muerte de un enemigo: recompensas, botín, mañas y fin de oleada
+local function defeatEnemy(index)
+  local defeated = game.enemies[index]
+  Audio.playSfx("enemyDeath", defeated.isBoss and 1.0 or 0.7)
+  if defeated.isBoss then
+    game.fear = math.max(0, game.fear - 35)
+    -- Marca su recompensa: la habilidad se OFRECE en la pantalla de mejora y
+    -- solo se desbloquea si el jugador la elige (ver selectUpgrade). No es automática.
+    game.defeatedBossReward = defeated.bossId
+  end
+  -- Tajada 4: desbloquear la ficha del bestiario del jefe (primera vez que lo derrotás)
+  if defeated.isBoss and defeated.bossId and Save.data.bestiary
+     and not Save.data.bestiary[defeated.bossId] then
+    Save.data.bestiary[defeated.bossId] = true
+    Save.write()
+  end
+  -- Soltar piedras en el suelo
+  if love.math.random() < 0.45 or (game.player.stoneDropBonus and love.math.random() < 0.9) then
+    table.insert(game.droppedPebbles, {
+      x = defeated.x,
+      y = defeated.y,
+      life = 20,
+    })
+  end
+  -- Tajada 4: mañas al morir
+  if defeated.explodes then
+    game.screenShake = math.max(game.screenShake or 0, 0.3)
+    Audio.playSfx("boss_cambiaformas", 0.55)
+    table.insert(game.bossEffects, { kind = "ability_burst", color = { 1.0, 0.45, 0.12 }, x = defeated.x, y = defeated.y, radius = 16, maxRadius = 120, life = 0.5 })
+    if length(game.player.x - defeated.x, game.player.y - defeated.y) < 95 then
+      damagePlayerFear(14)
+    end
+    for _, oe in ipairs(game.enemies) do
+      if oe ~= defeated and length(oe.x - defeated.x, oe.y - defeated.y) < 95 then
+        oe.hp = (oe.hp or 1) - 2; oe.hitFlash = 0.25
+      end
+    end
+  end
+  -- Tajada 4: los encopetados sueltan botín
+  if defeated.elite then
+    table.insert(game.droppedPebbles, { x = defeated.x, y = defeated.y, isLoot = true, lochas = 20, life = 18 })
+    if love.math.random() < 0.5 then
+      table.insert(game.droppedPebbles, { x = defeated.x + 12, y = defeated.y, isGold = true, life = 18 })
+    end
+  end
+  if defeated.splits then
+    for _ = 1, defeated.splits do
+      local ang = love.math.random() * math.pi * 2
+      table.insert(game.enemies, {
+        isBoss = false,
+        x = clamp(defeated.x + math.cos(ang) * 14, 20, game.worldWidth - 20),
+        y = clamp(defeated.y + math.sin(ang) * 14, 40, game.worldHeight - 20),
+        width = 26 * 0.5, height = 34 * 0.5, scale = 0.5,
+        speed = (defeated.speed or 80) * 1.25,
+        hp = 1, maxHp = 1, shape = "larva",
+        ranged = false, shootInterval = 0, shootTimer = 999,
+        touchDmg = 5, touchCD = 0, hitFlash = 0, walkTimer = 0,
+        palette = defeated.palette,
+      })
+    end
+  end
+  table.remove(game.enemies, index)
+  game.enemiesDefeated = game.enemiesDefeated + 1
+  if game.state == "playing" and game.enemiesDefeated >= game.enemiesTotal and #game.enemies == 0 then
+    if game.currentBossData and not game.victoryDone
+       and math.floor((game.wave or 0) / 5) >= #VENEZUELAN_BOSSES then
+      triggerVictory()                 -- venciste a los 6 espantos: ¡el final!
+    else
+      triggerWaveUpgrade()
+    end
+  end
+end
+
 local function updateGame(dt)
   if game.tutorial then updateTutorial(dt) end
   updateKeyboardInput()
@@ -1972,7 +2110,11 @@ local function updateGame(dt)
   -- Habilidades activas (Silbón / Llorona / Nova): se disparan con botón, aquí solo bajan la recarga
   if player.abilityCD then
     for i = 1, #player.abilityCD do
-      player.abilityCD[i] = math.max(0, (player.abilityCD[i] or 0) - dt)
+      if player.beast and player.equipped[i] == "cabron" then
+        player.abilityCD[i] = ABILITY_BY_KEY.cabron.cooldown   -- la recarga empieza al volver a ser niño
+      else
+        player.abilityCD[i] = math.max(0, (player.abilityCD[i] or 0) - dt)
+      end
     end
   end
 
@@ -2084,7 +2226,7 @@ local function updateGame(dt)
   game.stoneCooldown = math.max(0, (game.stoneCooldown or 0) - dt)
   player.throwTimer = math.max(0, (player.throwTimer or 0) - dt)
 
-  if length(game.aimInput.x, game.aimInput.y) > 0 then
+  if not player.beast and length(game.aimInput.x, game.aimInput.y) > 0 then   -- la bestia no lanza piedras
     if game.stoneCooldown <= 0 then
       if (player.stones or 0) > 0 then
         player.stones = player.stones - 1
@@ -2186,10 +2328,9 @@ local function updateGame(dt)
     stone.x = stone.x + stone.vx * dt
     stone.y = stone.y + stone.vy * dt
     stone.rotation = (stone.rotation or 0) + (stone.spin or 12) * dt
-    local hitEnemyIndex
-    for enemyIndex, enemy in ipairs(game.enemies) do
+    for _, enemy in ipairs(game.enemies) do
       local left, top = enemy.x - enemy.width / 2, enemy.y - enemy.height
-      if not enemy.burrowed and not stone.hitEnemies[enemy] and overlapsCircleRect(stone.x, stone.y, stone.radius, left, top, enemy.width, enemy.height) then
+      if not enemy.burrowed and (enemy.hp or 1) > 0 and not stone.hitEnemies[enemy] and overlapsCircleRect(stone.x, stone.y, stone.radius, left, top, enemy.width, enemy.height) then
         stone.hitEnemies[enemy] = true
         local dmg = stone.isBeastClaw and 2 or 1
         enemy.hp = (enemy.hp or 1) - dmg
@@ -2205,9 +2346,6 @@ local function updateGame(dt)
           enemy.y = clamp(enemy.y + sNormY * 85, 40, game.worldHeight - 20)
         end
 
-        if enemy.hp <= 0 then
-          hitEnemyIndex = enemyIndex
-        end
         -- Si es Garra de Bestia tiene perforación infinita
         if not stone.isBeastClaw then
           stone.pierce = (stone.pierce or 1) - 1
@@ -2241,79 +2379,15 @@ local function updateGame(dt)
         break
       end
     end
-    if hitEnemyIndex then
-      local defeated = game.enemies[hitEnemyIndex]
-      Audio.playSfx("enemyDeath", defeated.isBoss and 1.0 or 0.7)
-      if defeated.isBoss then
-        game.fear = math.max(0, game.fear - 35)
-        -- Marca su recompensa: la habilidad se OFRECE en la pantalla de mejora y
-        -- solo se desbloquea si el jugador la elige (ver selectUpgrade). No es automática.
-        game.defeatedBossReward = defeated.bossId
-      end
-      -- Tajada 4: desbloquear la ficha del bestiario del jefe (primera vez que lo derrotás)
-      if defeated.isBoss and defeated.bossId and Save.data.bestiary
-         and not Save.data.bestiary[defeated.bossId] then
-        Save.data.bestiary[defeated.bossId] = true
-        Save.write()
-      end
-      -- Soltar piedras en el suelo
-      if love.math.random() < 0.45 or (game.player.stoneDropBonus and love.math.random() < 0.9) then
-        table.insert(game.droppedPebbles, {
-          x = defeated.x,
-          y = defeated.y,
-          life = 20,
-        })
-      end
-      -- Tajada 4: mañas al morir
-      if defeated.explodes then
-        game.screenShake = math.max(game.screenShake or 0, 0.3)
-        Audio.playSfx("boss_cambiaformas", 0.55)
-        table.insert(game.bossEffects, { kind = "ability_burst", color = { 1.0, 0.45, 0.12 }, x = defeated.x, y = defeated.y, radius = 16, maxRadius = 120, life = 0.5 })
-        if length(game.player.x - defeated.x, game.player.y - defeated.y) < 95 then
-          damagePlayerFear(14)
-        end
-        for _, oe in ipairs(game.enemies) do
-          if oe ~= defeated and length(oe.x - defeated.x, oe.y - defeated.y) < 95 then
-            oe.hp = (oe.hp or 1) - 2; oe.hitFlash = 0.25
-          end
-        end
-      end
-      -- Tajada 4: los encopetados sueltan botín
-      if defeated.elite then
-        table.insert(game.droppedPebbles, { x = defeated.x, y = defeated.y, isLoot = true, lochas = 20, life = 18 })
-        if love.math.random() < 0.5 then
-          table.insert(game.droppedPebbles, { x = defeated.x + 12, y = defeated.y, isGold = true, life = 18 })
-        end
-      end
-      if defeated.splits then
-        for _ = 1, defeated.splits do
-          local ang = love.math.random() * math.pi * 2
-          table.insert(game.enemies, {
-            isBoss = false,
-            x = clamp(defeated.x + math.cos(ang) * 14, 20, game.worldWidth - 20),
-            y = clamp(defeated.y + math.sin(ang) * 14, 40, game.worldHeight - 20),
-            width = 26 * 0.5, height = 34 * 0.5, scale = 0.5,
-            speed = (defeated.speed or 80) * 1.25,
-            hp = 1, maxHp = 1, shape = "larva",
-            ranged = false, shootInterval = 0, shootTimer = 999,
-            touchDmg = 5, touchCD = 0, hitFlash = 0, walkTimer = 0,
-            palette = defeated.palette,
-          })
-        end
-      end
-      table.remove(game.enemies, hitEnemyIndex)
-      game.enemiesDefeated = game.enemiesDefeated + 1
-      if game.enemiesDefeated >= game.enemiesTotal and #game.enemies == 0 then
-        if game.currentBossData and not game.victoryDone
-           and math.floor((game.wave or 0) / 5) >= #VENEZUELAN_BOSSES then
-          triggerVictory()                 -- venciste a los 6 espantos: ¡el final!
-        else
-          triggerWaveUpgrade()
-        end
-      end
-    elseif stone.x < 0 or stone.x > game.worldWidth or stone.y < 0 or stone.y > game.worldHeight then
+    -- la piedra pudo gastarse (y salir de la lista) en el golpe
+    if game.stones[index] == stone and (stone.x < 0 or stone.x > game.worldWidth or stone.y < 0 or stone.y > game.worldHeight) then
       table.remove(game.stones, index)
     end
+  end
+
+  -- Muere todo el que quedó sin vida, sea por piedra, embestida, cirio u otra habilidad
+  for index = #game.enemies, 1, -1 do
+    if (game.enemies[index].hp or 1) <= 0 then defeatEnemy(index) end
   end
 end
 
@@ -2735,68 +2809,104 @@ end
 
 local drawScaredBoy   -- (definido más abajo) niño del miedo agachado; se usa en la derrota
 
--- Cambiaformas: dibuja la bestia (transformación + embestida), todo procedural
+-- Cambiaformas: cuerpo fijo + 4 patas que galopan (recortes del mismo sprite)
+local BEAST_LEGS = { { 2, 8, 0 }, { 10, 8, 2.2 }, { 29, 9, 3.4 }, { 38, 13, 5.4 } }   -- x, ancho, desfase
+local function drawBeastSprite(img, phase, swing)
+  local iw, ih = img:getDimensions()
+  if not game.beastQuads then
+    local q = { body = love.graphics.newQuad(0, 0, iw, 22, iw, ih), snout = love.graphics.newQuad(52, 22, 12, 4, iw, ih) }
+    for i, l in ipairs(BEAST_LEGS) do q[i] = love.graphics.newQuad(l[1], 21, l[2], ih - 21, iw, ih) end
+    game.beastQuads = q
+  end
+  local q = game.beastQuads
+  for i, l in ipairs(BEAST_LEGS) do
+    local lift = math.floor(math.max(0, math.cos(phase + l[3])) * swing * 0.7 + 0.5)
+    love.graphics.draw(img, q[i], l[1] - iw / 2 + math.floor(math.sin(phase + l[3]) * swing + 0.5), 21 - ih - lift)
+  end
+  love.graphics.draw(img, q.body, -iw / 2, -ih)
+  love.graphics.draw(img, q.snout, 52 - iw / 2, 22 - ih)
+end
+
 local function drawBeast(player)
-  local bd = player.beastDash
+  local b, bd = player.beast, player.beastDash
   local x, y = player.x, player.y
-  local morphing = (bd.morph or 0) > 0
-  local mp = morphing and clamp(1 - (bd.morph / 0.20), 0, 1) or 1
-  local flip = ((bd.dirX or 0) < -0.15) and -1 or 1
+  local morphing = b.morph > 0
+  local mp = morphing and clamp(1 - b.morph / BEAST_MORPH, 0, 1) or 1
+  local lookX = bd and bd.dirX or (b.aimHold > 0 and b.aimX or player.facingX or 0)
+  if math.abs(lookX) > 0.15 then b.flip = lookX < 0 and -1 or 1 end
+  local flip = b.flip or 1
   local img = game.beastSprite
+  local phase = player.walkTimer or 0
 
-  -- Sombra de contacto
+  -- Pose: galope normal, agazapado antes del salto, y salto en arco durante la embestida
+  local hop, tilt, sx, sy, swing = 0, 0, 2, 2, player.isMoving and 3 or 0
+  if bd and bd.windup > 0 then
+    sx, sy, x = 2.15, 1.6, x - bd.dirX * 7
+  elseif bd then
+    local p = 1 - bd.time / bd.total
+    hop, tilt, sx, swing = math.sin(p * math.pi) * 24, (p - 0.5) * 0.45, 2.2, 5
+  elseif player.isMoving then
+    hop, tilt = math.abs(math.sin(phase * 0.5)) * 5, math.sin(phase) * 0.05
+  end
+
+  -- Sombra de contacto (se encoge al despegar)
   love.graphics.setColor(0.02, 0.05, 0.03, 0.5)
-  love.graphics.ellipse("fill", x, y - 1, 26, 8)
+  love.graphics.ellipse("fill", x, y - 1, 44 - hop * 0.6, 9 - hop * 0.12)
 
-  -- Estela de la embestida (cuando ya corre como bestia)
-  if not morphing and img then
-    local iw, ih = img:getWidth(), img:getHeight()
-    for i = 1, 3 do
-      love.graphics.setColor(0.6, 0.33, 0.14, 0.2 - i * 0.05)
-      love.graphics.draw(img, x - (bd.dirX or 0) * i * 11, y - (bd.dirY or 0) * i * 11, 0, flip * 2.0, 2.0, iw / 2, ih)
+  -- Flecha en el suelo: hacia dónde saldrá la embestida
+  if not morphing and not bd then
+    local ready = b.dashCD <= 0
+    love.graphics.setColor(1.0, ready and 0.45 or 0.6, ready and 0.25 or 0.5, ready and 0.85 or 0.25)
+    local function dot(along, side)
+      love.graphics.rectangle("fill", math.floor(x + b.aimX * along - b.aimY * side) - 3, math.floor(y - 8 + b.aimY * along + b.aimX * side) - 3, 6, 6)
     end
+    for d = 76, 100, 12 do dot(d, 0) end
+    dot(114, 0); dot(107, 7); dot(107, -7); dot(100, 14); dot(100, -14)
+  end
+
+  local function sprite(ox, oy, r, g, bl, a, grow)
+    love.graphics.push()
+    love.graphics.translate(math.floor(x + ox), math.floor(y - hop + oy))
+    love.graphics.scale(flip * sx * grow, sy * grow)
+    love.graphics.rotate(tilt)
+    love.graphics.setColor(r, g, bl, a)
+    drawBeastSprite(img, phase, swing)
+    love.graphics.pop()
   end
 
   if morphing and mp < 0.45 and game.playerSprites then
     -- Primera mitad: el niño se encoge, tiembla y se oscurece
-    local b = game.playerSprites.front
-    local iw = b:getWidth()
+    local boy = game.playerSprites.front
     local jitter = math.sin((game.elapsed or 0) * 70) * (2 * mp)
     local bs = 1.0 * (1 + mp * 0.25)
     love.graphics.setColor(1 - mp * 0.55, 1 - mp * 0.65, 1 - mp * 0.65, 1)
-    love.graphics.draw(b, x + jitter, y, 0, flip * bs, bs, iw / 2, 57)
+    love.graphics.draw(boy, x + jitter, y, 0, flip * bs, bs, boy:getWidth() / 2, 57)
   elseif img then
-    -- Bestia: en la 2a mitad del morph crece de golpe; ya corriendo, a tamaño pleno
-    local iw, ih = img:getWidth(), img:getHeight()
-    local grow = morphing and (0.65 + (mp - 0.45) / 0.55 * 0.35) or 1
-    local bs = 2.0 * grow
+    if bd and bd.windup <= 0 then      -- estela
+      for i = 3, 1, -1 do sprite(-bd.dirX * i * 20, -bd.dirY * i * 20, 1.0, 0.50, 0.25, 0.50 - i * 0.11, 1) end
+    end
     if not morphing then
-      -- Aura roja de "cargado" para distinguir al jugador del jefe enemigo
+      -- Aura roja para distinguirte del jefe; parpadea cuando se acaba la forma
+      local ending = b.time < 1.8 and math.sin(b.time * 18) > 0
       love.graphics.setBlendMode("add")
-      love.graphics.setColor(0.85, 0.28, 0.12, 0.16)
-      for _, o in ipairs({ { -2, 0 }, { 2, 0 }, { 0, -2 }, { 0, 2 } }) do
-        love.graphics.draw(img, x + o[1], y + o[2], 0, flip * bs, bs, iw / 2, ih)
+      for _, o in ipairs({ { -3, 0 }, { 3, 0 }, { 0, -3 }, { 0, 3 } }) do
+        sprite(o[1], o[2], 0.85, ending and 0.85 or 0.28, ending and 0.7 or 0.12, ending and 0.5 or 0.22, 1)
       end
       love.graphics.setBlendMode("alpha")
     end
-    love.graphics.setColor(1, 1, 1, 1)
-    love.graphics.draw(img, x, y, 0, flip * bs, bs, iw / 2, ih)
+    sprite(0, 0, 1, 1, 1, 1, morphing and (0.65 + (mp - 0.45) / 0.55 * 0.35) or 1)
   else
     love.graphics.setColor(0.16, 0.13, 0.11)
     love.graphics.ellipse("fill", x, y - 14, 24, 16)
   end
 
-  -- Ráfaga de transformación (anillo rojo que estalla)
+  -- Ráfaga de transformación: cuadritos rojos que estallan
   if morphing then
-    local r = 12 + mp * 40
-    love.graphics.setColor(0.9, 0.3, 0.16, 0.6 * (1 - mp))
-    love.graphics.setLineWidth(3)
-    love.graphics.circle("line", x, y - 20, r)
-    love.graphics.setLineWidth(1)
-    love.graphics.setColor(0.25, 0.12, 0.08, 0.6 * (1 - mp))
-    for i = 1, 8 do
-      local a = (i / 8) * math.pi * 2
-      love.graphics.line(x + math.cos(a) * r * 0.5, y - 20 + math.sin(a) * r * 0.5, x + math.cos(a) * r, y - 20 + math.sin(a) * r)
+    local r = 12 + mp * 46
+    love.graphics.setColor(0.9, 0.3, 0.16, 0.9 * (1 - mp))
+    for i = 1, 12 do
+      local a = (i / 12) * math.pi * 2
+      love.graphics.rectangle("fill", math.floor(x + math.cos(a) * r) - 3, math.floor(y - 20 + math.sin(a) * r) - 3, 6, 6)
     end
   end
   love.graphics.setColor(1, 1, 1, 1)
@@ -2810,8 +2920,7 @@ local function drawPlayer(player)
     drawScaredBoy(x, y, 0.40)
     return
   end
-  -- Cambiaformas: durante la embestida se dibuja la bestia
-  if player.beastDash then
+  if player.beast then
     drawBeast(player)
     return
   end
@@ -4606,9 +4715,9 @@ local function drawWorld()
       local a = math.min(1.0, eff.life / 0.5)
       local c = eff.color or { 0.5, 0.4, 0.3 }
       love.graphics.setColor(0.22, 0.17, 0.12, 0.5 * a)
-      love.graphics.circle("fill", eff.x, eff.y - 2, eff.radius)
+      pxDisc(eff.x, eff.y - 2, eff.radius, 4)
       love.graphics.setColor(c[1], c[2], c[3], 0.25 * a)
-      love.graphics.circle("line", eff.x, eff.y - 2, eff.radius)
+      pxRing(eff.x, eff.y - 2, eff.radius, 4, 4)
     end
   end
 
@@ -4938,8 +5047,9 @@ local function drawAbilityButtons()
     local def = ABILITY_BY_KEY[eq[i]]
     if def then
       local bx, by, br = abilityButtonRect(i)
-      local remain = cd[i] or 0
-      local ready = remain <= 0
+      local beast = def.key == "cabron" and p.beast   -- transformado: el botón muestra lo que queda de forma
+      local remain = beast and math.max(0, beast.time) or cd[i] or 0
+      local ready = not beast and remain <= 0
       love.graphics.setColor(0.05, 0.07, 0.07, 0.85)
       pxDisc(bx, by, br, 3)
       if ready then
@@ -4947,9 +5057,9 @@ local function drawAbilityButtons()
         love.graphics.setColor(def.color[1], def.color[2], def.color[3], 0.14 * pulse)
         pxDisc(bx, by, br + 3, 3)
       end
-      drawBossFace(def.key, bx, by, br * 0.74, ready)
+      drawBossFace(def.key, bx, by, br * 0.74, ready or beast)
       if not ready then
-        local frac = math.min(1, remain / (def.cooldown or 1))
+        local frac = beast and 1 - remain / beast.total or math.min(1, remain / (def.cooldown or 1))
         love.graphics.setColor(0.0, 0.0, 0.0, 0.60)
         love.graphics.arc("fill", "pie", bx, by, br - 1, -math.pi / 2, -math.pi / 2 + 2 * math.pi * frac)
         love.graphics.setFont(game.fonts.small)
@@ -4965,6 +5075,36 @@ local function drawAbilityButtons()
         pxRing(bx, by, br + 4, 3, 3)
       end
     end
+  end
+
+  -- EMBESTIR: aparece solo mientras eres bestia
+  local b = p.beast
+  if b then
+    local bx, by, br = beastDashButtonRect()
+    local ready = b.dashCD <= 0 and b.morph <= 0
+    local pulse = 0.5 + 0.5 * math.sin((game.elapsed or 0) * 8)
+    if ready then
+      love.graphics.setColor(1.0, 0.45, 0.20, 0.25 + 0.25 * pulse)
+      pxDisc(bx, by, br + 6, 3)
+    end
+    love.graphics.setColor(ready and 0.78 or 0.40, ready and 0.34 or 0.18, ready and 0.18 or 0.12, 0.95)
+    pxDisc(bx, by, br, 3)
+    if game.beastSprite then
+      local c = ready and 1 or 0.45
+      love.graphics.setColor(c, c, c, 1)
+      love.graphics.draw(game.beastSprite, math.floor(bx - 28), math.floor(by - 14), 0, 0.875, 0.875)
+    end
+    if not ready then
+      love.graphics.setColor(0, 0, 0, 0.55)
+      love.graphics.arc("fill", "pie", bx, by, br - 1, -math.pi / 2, -math.pi / 2 + 2 * math.pi * math.min(1, b.dashCD / 1.6))
+    end
+    love.graphics.setColor(1.0, 0.55, 0.25, ready and 1 or 0.5)
+    pxRing(bx, by, br, 3, 4)
+    love.graphics.setFont(game.fonts.small)
+    love.graphics.setColor(0, 0, 0, 0.8)
+    love.graphics.printf("EMBESTIR", bx - 59, by - br - 21, 120, "center")
+    love.graphics.setColor(1.0, 0.85, 0.65, ready and 1 or 0.6)
+    love.graphics.printf("EMBESTIR", bx - 60, by - br - 22, 120, "center")
   end
 end
 
@@ -5080,29 +5220,31 @@ local function drawHud()
     game.player.emptyPouchFlash = game.player.emptyPouchFlash - (dt or 0.016)
   end
 
-  pxFrame(barX, pouchY, barWidth, 38, isFlash and { 0.30, 0.06, 0.10, 0.94 } or { 0.06, 0.09, 0.11, 0.9 }, isFlash and { 1.0, 0.35, 0.35, 0.95 } or { 0.85, 0.72, 0.45, 0.65 })
+  pxFrame(barX, pouchY, barWidth, 40, isFlash and { 0.30, 0.06, 0.10, 0.94 } or { 0.06, 0.09, 0.11, 0.9 }, isFlash and { 1.0, 0.35, 0.35, 0.95 } or { 0.85, 0.72, 0.45, 0.65 })
 
   love.graphics.setFont(game.fonts.small)
   love.graphics.setColor(0.92, 0.92, 0.88)
-  love.graphics.print("Morral: " .. pStones .. "/" .. pMax, barX + 10, pouchY + 5)
+  love.graphics.print("Morral: " .. pStones .. "/" .. pMax, barX + 10, pouchY + 3)
 
-  -- Iconos de piedras dibujadas
-  local iconStartX = barX + 105
+  -- Piedras en su propia fila: se achican lo justo para que quepan todas, sea cual sea la capacidad
+  local rowW = barWidth - 20
+  local pitch = math.min(18, math.floor(rowW / pMax))
+  local cell = math.min(10, pitch - 2)
+  local rowX, rowY = barX + 10, pouchY + 21
   for ii = 1, pMax do
-    local ix = iconStartX + (ii - 1) * 16
-    local iy = pouchY + 11
+    local ix = rowX + (ii - 1) * pitch
     if ii <= pStones then
       love.graphics.setColor(0.55, 0.45, 0.30)
-      love.graphics.rectangle("fill", ix - 5, iy - 5, 10, 10)
+      love.graphics.rectangle("fill", ix, rowY, cell, cell)
       love.graphics.setColor(0.96, 0.88, 0.68)
-      love.graphics.rectangle("fill", ix - 4, iy - 4, 8, 8)
+      love.graphics.rectangle("fill", ix + 1, rowY + 1, cell - 2, cell - 2)
       love.graphics.setColor(1, 1, 1, 0.8)
-      love.graphics.rectangle("fill", ix - 3, iy - 3, 3, 3)
+      love.graphics.rectangle("fill", ix + 2, rowY + 2, 3, 3)
     else
       love.graphics.setColor(0.40, 0.48, 0.50, 0.6)
-      love.graphics.rectangle("fill", ix - 4, iy - 4, 8, 8)
+      love.graphics.rectangle("fill", ix, rowY, cell, cell)
       love.graphics.setColor(0.20, 0.25, 0.28, 0.5)
-      love.graphics.rectangle("fill", ix - 3, iy - 3, 6, 6)
+      love.graphics.rectangle("fill", ix + 1, rowY + 1, cell - 2, cell - 2)
     end
   end
 
@@ -5110,13 +5252,13 @@ local function drawHud()
   if pStones < pMax then
     local rPct = clamp((game.player.reloadTimer or 0) / (game.player.reloadInterval or 0.85), 0, 1)
     love.graphics.setColor(0.12, 0.18, 0.20, 0.8)
-    love.graphics.rectangle("fill", barX + 10, pouchY + 26, barWidth - 20, 5)
+    love.graphics.rectangle("fill", rowX, pouchY + 33, rowW, 3)
     love.graphics.setColor(0.45, 0.90, 0.70)
-    love.graphics.rectangle("fill", barX + 10, pouchY + 26, math.floor((barWidth - 20) * rPct), 5)
+    love.graphics.rectangle("fill", rowX, pouchY + 33, math.floor(rowW * rPct), 3)
   else
     love.graphics.setFont(game.fonts.badge or game.fonts.small)
     love.graphics.setColor(0.45, 0.85, 0.60, 0.85)
-    love.graphics.print("MORRAL FULL", barX + 14, pouchY + 22)
+    love.graphics.printf("MORRAL FULL", barX, pouchY + 5, barWidth - 10, "right")
   end
 
   -- 3. Información de Oleada y progreso de enemigos (esquina superior izquierda)
@@ -5273,7 +5415,7 @@ local function drawHud()
     local tt = game.elapsed or 0
     local pulse = 0.5 + 0.5 * math.sin(tt * 7)
     local wW, wH = 300, 30
-    local wX, wY = width / 2 - wW / 2, 148
+    local wX, wY = width / 2 - wW / 2, 172   -- bajo el morral
     pxFrame(wX, wY, wW, wH, { 0.22, 0.03, 0.05, 0.9 }, { 1.0, 0.30, 0.32, 0.5 + 0.5 * pulse })
     love.graphics.setFont(game.fonts.button)
     love.graphics.setColor(1.0, 0.55 + 0.3 * pulse, 0.55 + 0.3 * pulse)
@@ -7796,6 +7938,10 @@ function love.keypressed(key)
     game.isMobile = not game.isMobile
     return
   end
+  if key == "space" and game.state == "playing" then   -- embestida de la bestia en PC
+    if game.player.beast then startBeastDash() end
+    return
+  end
   if key == "p" then                         -- pausa rápida con teclado
     if game.state == "playing" then pauseGame()
     elseif game.state == "paused" then game.state = "playing" end
@@ -7898,6 +8044,7 @@ function love.mousepressed(x, y, button)
     victoryButtonPress(x, y)
     return
   elseif game.state == "upgrade" and button == 1 then
+    if (game.uiCooldown or 0) > 0 then return end
     if (game.rerollsLeft or 0) > 0 then
       local rx, ry, rw, rh = rerollButtonRect()
       if isInsideRect(x, y, rx, ry, rw, rh) then rerollUpgrades(); return end
@@ -8017,6 +8164,7 @@ function love.touchpressed(id, x, y)
     victoryButtonPress(screenX, screenY)
     return
   elseif game.state == "upgrade" then
+    if (game.uiCooldown or 0) > 0 then return end
     if (game.rerollsLeft or 0) > 0 then
       local rx, ry, rw, rh = rerollButtonRect()
       if isInsideRect(screenX, screenY, rx, ry, rw, rh) then rerollUpgrades(); return end
