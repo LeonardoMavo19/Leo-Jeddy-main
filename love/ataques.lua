@@ -1,5 +1,6 @@
 -- Dibujo de los ataques en pixel art: proyectiles, ondas, golpes y marcas del suelo. 1 px del dibujo = 1 unidad.
 local UI = require("ui")
+local Audio = require("audio")
 local lg = love.graphics
 local A = {}
 local TAU = math.pi * 2
@@ -27,6 +28,11 @@ local ONDA = {
   player_animas_nova = { "at_animas", { 1, 0.7 } }, ability_burst = { "at_onda", { 1 } }, curacion = { "at_hojas", { 1 } },
 }
 -- Golpe cuerpo a cuerpo de cada monstruo (los demás arañan)
+-- Lo que se oye cuando nace cada efecto
+local SONIDO = { at_mordisco = "mordisco", at_picada = "picada", at_rasguno = "rasguno", at_punetazo = "punetazo", at_llamarada = "llamarada",
+  at_brote = "brota", at_agarre = "agarre", at_explosion = "explosion", at_trampa_fin = "trampa",
+  golem_slam = "azote", curacion = "curacion", claw_slash = "golpe_cabron" }
+
 local GOLPE = { larva = "at_mordisco", fauces = "at_mordisco", arana = "at_picada", golem = "at_punetazo", candileja = "at_llamarada" }
 
 local quads = {}
@@ -81,9 +87,13 @@ function A.golpe(lista, enemy, player, t)
   table.insert(lista, { art = GOLPE[enemy.typeKey] or "at_rasguno", sigue = player, x = dx / d * 14, y = dy / d * 14 - 16, life = 0.35 })
 end
 
-function A.envejecer(lista, dt)
+function A.envejecer(lista, dt, player)
   for i = #lista, 1, -1 do
     local e = lista[i]
+    if not e.oido then
+      e.oido = true
+      Audio.playSfx(SONIDO[e.art or e.kind], 1, e.sigue and e.x or e.x - player.x)
+    end
     e.life = e.life - dt
     if e.maxRadius then
       local rapidez = (e.kind == "llorona_scream" or e.kind == "silbon_whistle") and 4 or 6

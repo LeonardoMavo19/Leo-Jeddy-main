@@ -885,7 +885,8 @@ local function startWave(waveNumber)
     game.maxEnemies = math.min(22, math.max(4, math.ceil((6 + game.wave) * d.enemyMul)))
   end
   game.spawnTimer = 0.5
-  if isBossWave then Audio.playBoss(game.currentBossData and game.currentBossData.id) else Audio.playSfx("waveStart", 0.6) end
+  Audio.setScene(isBossWave and "jefe" or "game")
+  if isBossWave then Audio.playBoss(game.currentBossData.id) else Audio.playSfx("oleada") end
   saveRun()
 end
 
@@ -911,11 +912,13 @@ local function triggerVictory()
   game.lochasGanadas = earnLochas() + VICTORY_LOCHA_BONUS
   Save.data.lochas = (Save.data.lochas or 0) + VICTORY_LOCHA_BONUS
   Save.write()
-  Audio.playSfx("upgrade", 1.0)
+  Audio.setScene("fin")
 end
 
 local function triggerWaveUpgrade()
   game.state = "upgrade"
+  Audio.setScene("game")
+  Audio.playSfx("mejora")
   game.uiCooldown = 0.4                          -- que un toque de combate no elija carta sin querer
   game.upgradeOptions = pick3RandomUpgrades()
   game.rerollsLeft = game.rerollBase or 0        -- Buena estrella: rerolls de esta oleada
@@ -928,13 +931,13 @@ local function rerollUpgrades()
   game.rerollsLeft = game.rerollsLeft - 1
   game.uiCooldown = 0.4                          -- hasta que las cartas nuevas estén a la vista
   game.upgradeOptions = pick3RandomUpgrades()
-  Audio.playSfx("uiClick")
+  Audio.playSfx("clic")
 end
 
 local function selectUpgrade(index)
   local option = game.upgradeOptions and game.upgradeOptions[index]
   if option then
-    Audio.playSfx("upgrade")
+    Audio.playSfx("clic")
     if option.isBossSkill then
       -- Elegir la habilidad del jefe: aplica su perk pasivo Y desbloquea/equipa su botón activo
       if option.apply then option.apply(game.player, game) end
@@ -960,8 +963,7 @@ end
 
 -- Empieza una partida nueva, o retoma la guardada si se pasa `run`
 local function resetGame(run)
-  Audio.playSfx("uiClick")
-  Audio.setScene("game")  -- al jugar: quita la música del menú y pone el bosque suave
+  Audio.playSfx("clic")
   local width, height = screenDims()
   local mapScale = 1.7
   game.worldWidth, game.worldHeight = width * mapScale, height * mapScale
@@ -1179,6 +1181,7 @@ local function addBossShot(x, y, ang, speed, shotType, extra)
     s.isBoomerang = extra.isBoomerang
   end
   table.insert(game.fearShots, s)
+  if shotType ~= "cabron" then Audio.playSfx("ataque_" .. shotType, 1, x - game.player.x) end   -- el zarpazo ya suena
 end
 
 -- Animación de ataque de dur segundos. Cuadros 1-2 = preparación, 3-4 = golpe, 5-6 = recuperación;
@@ -1191,12 +1194,14 @@ end
 
 -- Disparo PROPIO de cada monstruo a distancia (nada de "bola morada" genérica).
 -- Cada tipo tiene su proyectil y conducta distinta.
+local TIRO_SFX = { beast = "tiro_escupitajo", wraith = "tiro_orbe", eye = "tiro_mirada" }
 local function fireMonsterShot(enemy)
   local dx, dy = game.player.x - enemy.x, game.player.y - enemy.y
   local m = length(dx, dy)
   if m == 0 then return end
   if (enemy.atkAnim or 0) <= 0 then playAtk(enemy, 0.5, STRIKE) end
   local ang = math.atan2(dy, dx)
+  Audio.playSfx(TIRO_SFX[enemy.shape], 1, -dx)
   if enemy.shape == "beast" then
     -- BESTIA: doble escupitajo tóxico veloz
     for s = -1, 1, 2 do
@@ -1263,7 +1268,7 @@ local BEAST_MORPH = 0.42   -- segundos que tarda el niño en volverse bestia
 local function startBeastDash()
   local b = game.player.beast
   if not b or b.morph > 0 or b.dashCD > 0 or game.player.beastDash then
-    Audio.playSfx("uiClick", 0.35)
+    Audio.playSfx("no_listo")
     return
   end
   local time = b.evo and 0.58 or 0.48
@@ -1277,7 +1282,7 @@ local function startBeastDash()
     radius = b.evo and 54 or 44,
     dust = 0, hit = {},
   }
-  Audio.playSfx("boss_cambiaformas", 0.6)
+  Audio.playSfx("embestida")
 end
 
 -- Forma de bestia: reloj, puntería y embestida. Devuelve true si controla el movimiento.
@@ -1307,6 +1312,7 @@ local function updateBeast(player, dt)
   if not bd then
     if b.time <= 0 then            -- vuelve a ser niño; aquí empieza a contar la recarga
       player.beast = nil
+      Audio.playSfx("transforma", 0.5)
       table.insert(game.bossEffects, { kind = "ability_burst", x = player.x, y = player.y - 14, color = { 1.0, 0.5, 0.3 }, radius = 14, maxRadius = 60, life = 0.4 })
     end
     return false
@@ -1337,7 +1343,7 @@ local function updateBeast(player, dt)
       enemy.hitFlash = 0.3
       enemy.stunTimer = math.max(enemy.stunTimer or 0, enemy.isBoss and 0.3 or 0.8)
       game.screenShake = math.max(game.screenShake or 0, 0.2)
-      Audio.playSfx("roar", 0.7)
+      Audio.playSfx("golpe_bestia", 1, enemy.x - player.x)
       local px, py = enemy.x - player.x, enemy.y - player.y
       local d = length(px, py); d = d > 0 and d or 1
       enemy.x = clamp(enemy.x + (px / d) * 55, 20, game.worldWidth - 20)
@@ -1404,6 +1410,7 @@ local function damagePlayerFear(amount, source)
     if (player.metaRevives or 0) > (player.metaRevivesUsed or 0) then
       -- Segunda vida (perk de La pulpería): revive con medio tanque de culillo.
       player.metaRevivesUsed = (player.metaRevivesUsed or 0) + 1
+      Audio.playSfx("segunda_vida")
       game.fear = 50
       game.screenShake = 0.45
       addFloatingText("¡OTRA VIDA, MI PANA!", player.x, player.y - 50, { 0.55, 0.95, 0.55 })
@@ -1439,7 +1446,7 @@ local function fireAbility(def)
   local evo = player.abilityEvolved[key]
 
   if key == "silbon" then
-    Audio.playSfx("boss_silbon", 0.9)
+    Audio.playSfx("jefe_silbon", 0.8)
     addFloatingText(evo and "¡SILBIDO INFERNAL!" or "¡SILBIDO DEL SILBÓN!", player.x, player.y - 45, def.color)
     local R = evo and 460 or 320
     table.insert(g.bossEffects, { kind = "player_silbon_whistle", x = player.x, y = player.y, radius = 20, maxRadius = R, life = 1.3 })
@@ -1452,7 +1459,7 @@ local function fireAbility(def)
       end
     end
   elseif key == "llorona" then
-    Audio.playSfx("boss_llorona", 0.9)
+    Audio.playSfx("jefe_llorona", 0.8)
     g.fear = math.max(0, g.fear - (evo and 48 or 30))
     g.screenShake = 0.35
     addFloatingText(evo and "¡LLANTO DESGARRADOR!" or "¡ALARIDO DE LA LLORONA!", player.x, player.y - 45, def.color)
@@ -1470,14 +1477,14 @@ local function fireAbility(def)
       end
     end
   elseif key == "cabron" then
-    Audio.playSfx("boss_cambiaformas", 0.9)
+    Audio.playSfx("transforma")
     g.screenShake = 0.4
     addFloatingText(evo and "¡BESTIA DESATADA!" or "¡TE VOLVISTE BESTIA!", player.x, player.y - 82, def.color)
     local time = evo and 11 or 8
     player.beast = { morph = BEAST_MORPH, time = time, total = time, dashCD = 0, aimHold = 0, aimX = 0, aimY = 1, evo = evo }
     table.insert(g.bossEffects, { kind = "ability_burst", color = def.color, x = player.x, y = player.y, radius = 8, maxRadius = 60, life = 0.35 })
   elseif key == "duendes" then
-    Audio.playSfx("boss_duendes", 0.9)
+    Audio.playSfx("duende_salto")
     g.fear = math.max(0, g.fear - (evo and 35 or 20))
     addFloatingText(evo and "¡SALTO ENDIABLADO!" or "¡FORTUNA DUENDE!", player.x, player.y - 45, def.color)
     local ax, ay = g.aimInput.x, g.aimInput.y
@@ -1500,7 +1507,7 @@ local function fireAbility(def)
       end
     end
   elseif key == "animas" then
-    Audio.playSfx("boss_animas", 0.9)
+    Audio.playSfx("jefe_animas", 0.8)
     addFloatingText(evo and "¡CIRIO DEL JUICIO!" or "¡CIRIO DE LAS ÁNIMAS!", player.x, player.y - 45, def.color)
     g.fear = math.max(0, g.fear - (evo and 20 or 8))
     -- Cirio bendito orbitante: gira unos segundos y quema todo lo que toca
@@ -1510,7 +1517,7 @@ local function fireAbility(def)
       evo = evo,
     }
   elseif key == "brujas" then
-    Audio.playSfx("boss_brujas", 0.9)
+    Audio.playSfx("jefe_brujas", 0.8)
     g.screenShake = 0.25
     addFloatingText(evo and "¡AQUELARRE MAYOR!" or "¡ESTRELLAS DEL AQUELARRE!", player.x, player.y - 45, def.color)
     local R = evo and 410 or 300
@@ -1556,7 +1563,7 @@ local function tryActivateAbility(vx, vy)
           fireAbility(def)
           cd[i] = def.cooldown
         else
-          Audio.playSfx("uiClick", 0.35)   -- aún en recarga
+          Audio.playSfx("no_listo")   -- aún en recarga
         end
         return true
       end
@@ -1612,6 +1619,7 @@ local function updateMonster(enemy, dt)
       if enemy.burrowCD <= 0 and dist > 50 and dist < 340 then
         enemy.lstate = "burrow"; enemy.burrowed = true; enemy.stateTimer = 1.3
         dust("at_polvo", 0.4)
+        Audio.playSfx("excava", 1, -dx)
       end
       contact()
     elseif enemy.lstate == "burrow" then
@@ -1648,6 +1656,7 @@ local function updateMonster(enemy, dt)
       if enemy.stateTimer <= 0 then
         enemy.sstate = "pounce"; enemy.stateTimer = 0.38
         dust("at_polvo", 0.4)
+        Audio.playSfx("salto", 1, -dx)
         enemy.pounceVx = (enemy.crouchNx or nx) * 430
         enemy.pounceVy = (enemy.crouchNy or ny) * 430
       end
@@ -1691,7 +1700,7 @@ local function updateMonster(enemy, dt)
       step(1.0)
       if dist < 95 then
         enemy.slamCD = (enemy.slamCD or 0) - dt
-        if enemy.slamCD <= 0 then enemy.gstate = "windup"; enemy.stateTimer = 0.65; playAtk(enemy, 1.95) end   -- alza los puños
+        if enemy.slamCD <= 0 then enemy.gstate = "windup"; enemy.stateTimer = 0.65; playAtk(enemy, 1.95); Audio.playSfx("aviso_mole", 1.4, -dx) end   -- alza los puños
       end
       contact()
     elseif enemy.gstate == "windup" then
@@ -1790,6 +1799,7 @@ local function updateVenezuelanBoss(enemy, dt)
         enemy.state = "telegraph"
         enemy.stateTimer = 0.55
         enemy.attackSet, enemy.attackAnim, enemy.attackAnimMax = "tel", 0.55, 0.55
+        Audio.playSfx("ataque_cabron", 1, -dx)
         game.screenShake = 0.15
       end
 
@@ -2064,7 +2074,7 @@ end
 -- Muerte de un enemigo: recompensas, botín, mañas y fin de oleada
 local function defeatEnemy(index)
   local defeated = game.enemies[index]
-  Audio.playSfx("enemyDeath", defeated.isBoss and 1.0 or 0.7)
+  Audio.playSfx(defeated.isBoss and "jefe_muerte" or "m_" .. defeated.typeKey .. "_muere", 1, defeated.x - game.player.x)
   if defeated.isBoss then
     game.fear = math.max(0, game.fear - 35)
     -- Marca su recompensa: la habilidad se OFRECE en la pantalla de mejora y
@@ -2088,7 +2098,6 @@ local function defeatEnemy(index)
   -- Tajada 4: mañas al morir
   if defeated.explodes then
     game.screenShake = math.max(game.screenShake or 0, 0.3)
-    Audio.playSfx("boss_cambiaformas", 0.55)
     table.insert(game.bossEffects, { art = "at_explosion", x = defeated.x, y = defeated.y, life = 0.6 })
     if length(game.player.x - defeated.x, game.player.y - defeated.y) < 95 then
       damagePlayerFear(14)
@@ -2218,6 +2227,7 @@ local function updateGame(dt)
       local hitR = evo and 36 or 30
       local dps = evo and 7 or 4
       player.candle.angle = (player.candle.angle or 0) + dt * 3.4
+      Audio.playSfx("zumbido_cirio")
       local cx = player.x + math.cos(player.candle.angle) * reach
       local cy = player.y + math.sin(player.candle.angle) * reach
       for _, enemy in ipairs(game.enemies) do
@@ -2246,7 +2256,7 @@ local function updateGame(dt)
 
   -- Actualizar efectos visuales de jefes y temblor de pantalla
   game.screenShake = math.max(0, (game.screenShake or 0) - dt * 2.5)
-  Ataques.envejecer(game.bossEffects, dt)
+  Ataques.envejecer(game.bossEffects, dt, game.player)
 
   -- Trampas de duendes
   for ti = #(game.duendeTraps or {}), 1, -1 do
@@ -2269,7 +2279,7 @@ local function updateGame(dt)
     peb.life = (peb.life or 15) - dt
     local distP = length(player.x - peb.x, player.y - peb.y)
     if distP < 28 then
-      Audio.playSfx("pickup", (peb.isGold or peb.isLoot) and 0.8 or 0.45)
+      Audio.playSfx(peb.isLoot and "moneda" or peb.isGold and "oro" or "recoge")
       if peb.isLoot then
         local n = peb.lochas or 20
         Save.data.lochas = (Save.data.lochas or 0) + n
@@ -2308,7 +2318,7 @@ local function updateGame(dt)
     if game.stoneCooldown <= 0 then
       if (player.stones or 0) > 0 then
         player.stones = player.stones - 1
-        Audio.playSfx("throw", 0.5)
+        Audio.playSfx("lanza")
         player.throwTimer = 0.28 -- secuencia de lanzamiento (4 cuadros)
         player.aimFacingX, player.aimFacingY = game.aimInput.x, game.aimInput.y
         local count = player.projectileCount or 1
@@ -2340,6 +2350,7 @@ local function updateGame(dt)
         game.stoneCooldown = player.fireCooldown or 0.38
       else
         player.emptyPouchFlash = 0.25
+        Audio.playSfx("sin_piedras")
         game.stoneCooldown = 0.16
       end
     end
@@ -2377,6 +2388,7 @@ local function updateGame(dt)
       table.remove(game.fearShots, index)
     elseif overlapsCircleRect(shot.x, shot.y, shot.radius, playerLeft, playerTop, playerWidth, playerHeight) then
       damagePlayerFear(20, shot)
+      Audio.playSfx("impacto_tiro")
       table.insert(game.bossEffects, Ataques.impacto(shot))
       table.remove(game.fearShots, index)
     elseif shot.x < 0 or shot.x > game.worldWidth or shot.y < 0 or shot.y > game.worldHeight then
@@ -2416,7 +2428,8 @@ local function updateGame(dt)
         local dmg = stone.isBeastClaw and 2 or 1
         enemy.hp = (enemy.hp or 1) - dmg
         enemy.hitFlash = 0.18
-        Audio.playSfx("roar", 0.7)
+        Audio.playSfx("pega", 1, enemy.x - player.x)
+        if enemy.typeKey then Audio.playSfx("m_" .. enemy.typeKey, 1, enemy.x - player.x) end
 
         -- Empuje: grande si es Garra del Cambiaformas, según nivel con Peñasco Contundente
         local push = stone.isBeastClaw and 85
@@ -4876,14 +4889,14 @@ local function pauseGame()
   game.mouseJoysticks = {}
   game.activeMouseButton = nil
   game.uiCooldown = 0.2
-  Audio.playSfx("uiClick")
+  Audio.playSfx("clic")
 end
 
 local function openSettings(from)
   game.settingsReturn = from
   game.state = "settings"
   game.uiCooldown = 0.2
-  Audio.playSfx("uiClick")
+  Audio.playSfx("clic")
 end
 
 local function settingsSetFromX(key, vx)
@@ -4918,25 +4931,25 @@ end
 local function openAbilities()
   game.state = "abilities"
   game.uiCooldown = 0.2
-  Audio.playSfx("uiClick")
+  Audio.playSfx("clic")
 end
 
 -- Equipa/desequipa una habilidad (solo si está desbloqueada; máximo 3 equipadas)
 local function toggleEquip(key)
   local p = game.player
   if not p or not p.unlocked or not p.unlocked[key] then
-    Audio.playSfx("uiClick", 0.3); return         -- bloqueada: no se puede
+    Audio.playSfx("no_listo"); return         -- bloqueada: no se puede
   end
   local eq = p.equipped
   for idx, k in ipairs(eq) do
     if k == key then
-      table.remove(eq, idx); p.abilityCD = { 0, 0, 0 }; Audio.playSfx("uiClick"); return
+      table.remove(eq, idx); p.abilityCD = { 0, 0, 0 }; Audio.playSfx("clic"); return
     end
   end
   if #eq >= 3 then table.remove(eq, 1) end   -- lleno: intercambia (saca la más antigua y mete la nueva)
   table.insert(eq, key)
   p.abilityCD = { 0, 0, 0 }
-  Audio.playSfx("uiClick")
+  Audio.playSfx("clic")
 end
 
 -- Procesa un toque/clic sobre los overlays de pausa o ajustes. Devuelve true si lo consumió.
@@ -4952,13 +4965,13 @@ local function handleOverlayPress(vx, vy)
   if (game.uiCooldown or 0) > 0 then return true end   -- ignora el toque heredado tras cambiar de pantalla
   if game.state == "paused" then
     local x1, y1, w1, h1 = pauseButtonRect(1)
-    if isInsideRect(vx, vy, x1, y1, w1, h1) then game.state = "playing"; game.uiCooldown = 0.2; Audio.playSfx("uiClick"); return true end
+    if isInsideRect(vx, vy, x1, y1, w1, h1) then game.state = "playing"; game.uiCooldown = 0.2; Audio.playSfx("clic"); return true end
     local x2, y2, w2, h2 = pauseButtonRect(2)
     if isInsideRect(vx, vy, x2, y2, w2, h2) then openAbilities(); return true end
     local x3, y3, w3, h3 = pauseButtonRect(3)
     if isInsideRect(vx, vy, x3, y3, w3, h3) then openSettings("paused"); return true end
     local x4, y4, w4, h4 = pauseButtonRect(4)
-    if isInsideRect(vx, vy, x4, y4, w4, h4) then game.state = "menu"; game.uiCooldown = 0.2; Audio.setScene("menu"); Audio.playSfx("uiClick"); return true end
+    if isInsideRect(vx, vy, x4, y4, w4, h4) then game.state = "menu"; game.uiCooldown = 0.2; Audio.setScene("menu"); Audio.playSfx("clic"); return true end
     return true
   elseif game.state == "abilities" then
     for i = 1, #ABILITY_DEFS do
@@ -4966,7 +4979,7 @@ local function handleOverlayPress(vx, vy)
       if length(vx - cx, vy - cy) <= cr + 14 then toggleEquip(ABILITY_DEFS[i].key); return true end
     end
     local bx, by, bw, bh = abilitiesBackRect()
-    if isInsideRect(vx, vy, bx, by, bw, bh) then game.state = "paused"; game.uiCooldown = 0.2; Audio.playSfx("uiClick"); return true end
+    if isInsideRect(vx, vy, bx, by, bw, bh) then game.state = "paused"; game.uiCooldown = 0.2; Audio.playSfx("clic"); return true end
     return true
   elseif game.state == "settings" then
     for _, key in ipairs({ "music", "sfx" }) do
@@ -4979,9 +4992,9 @@ local function handleOverlayPress(vx, vy)
       end
     end
     local mx, my, mw, mh = settingsMuteRect()
-    if isInsideRect(vx, vy, mx, my, mw, mh) then Audio.toggleMute(); game.uiCooldown = 0.2; Audio.playSfx("uiClick"); return true end
+    if isInsideRect(vx, vy, mx, my, mw, mh) then Audio.toggleMute(); game.uiCooldown = 0.2; Audio.playSfx("clic"); return true end
     local bx, by, bw, bh = settingsBackRect()
-    if isInsideRect(vx, vy, bx, by, bw, bh) then persistSettings(); game.state = game.settingsReturn or "menu"; game.uiCooldown = 0.2; Audio.playSfx("uiClick"); return true end
+    if isInsideRect(vx, vy, bx, by, bw, bh) then persistSettings(); game.state = game.settingsReturn or "menu"; game.uiCooldown = 0.2; Audio.playSfx("clic"); return true end
     return true
   end
   return false
@@ -5291,6 +5304,7 @@ local function bestiaryList()
 end
 
 local function openBestiary()
+  Audio.playSfx("clic")
   game.state = "bestiary"
   game.uiCooldown = 0.15
 end
@@ -5797,6 +5811,7 @@ local function leaveToMenu()
   game.state = "menu"
   game.uiCooldown = 0.2
   Audio.setScene("menu")
+  Audio.playSfx("clic")
 end
 
 -- Los botones responden cuando el aviso ya se ve entero
@@ -5954,7 +5969,6 @@ function love.load()
   updateScale()
   loadFonts()
 
-  -- Audio procedural (efectos + música ambiental en bucle)
   Audio.init()
 
   -- Progreso guardado: ajustes, dificultad y mejor récord
@@ -6122,12 +6136,14 @@ end
 
 -- Abre la pantalla de dificultad (tras pulsar JUGAR AHORA).
 local function openDifficulty()
+  Audio.playSfx("clic")
   game.state = "difficulty"
   game.uiCooldown = game.savedRun and 0.6 or 0.15   -- un doble toque no debe borrar la partida guardada
 end
 
 -- Abre La pulpería (tienda de perks permanentes).
 local function openPulperia()
+  Audio.playSfx("clic")
   game.state = "pulperia"
   game.uiCooldown = 0.15
 end
@@ -6139,7 +6155,7 @@ local function pickDifficulty(i)
   game.difficulty = dd.key
   Save.data.difficulty = dd.key
   Save.write()
-  Audio.playSfx("uiClick")
+  Audio.playSfx("clic")
   startIntro()
 end
 
@@ -6165,6 +6181,7 @@ function love.focus(focused)
 end
 
 function love.update(dt)
+  Audio.update(dt)
   dt = math.min(dt, 0.1)                   -- un tirón largo no debe teletransportar a nadie
   updateScale()
   game.uiCooldown = math.max(0, (game.uiCooldown or 0) - dt)   -- anti-rebote entre overlays
@@ -6184,7 +6201,7 @@ function love.update(dt)
   else
     game.menuTime = (game.menuTime or 0) + dt
   end
-  if game.state == "gameover" then Ataques.envejecer(game.bossEffects, dt) end      -- el último golpe termina de verse
+  if game.state == "gameover" then Ataques.envejecer(game.bossEffects, dt, game.player) end      -- el último golpe termina de verse
   if game.state == "victory" and game.victory then
     game.victory.t = (game.victory.t or 0) + dt       -- avanza la cinemática del final
     local v = game.victoryVideo
@@ -6198,15 +6215,20 @@ function love.update(dt)
         pcall(function() v:pause() end); game.victory.vidOn = false
       end
     end
+    if game.victory.t >= VICTORY_PANEL_AT and not game.victory.sono then
+      game.victory.sono = true
+      Audio.setScene("fin")
+      Audio.playSfx("victoria")
+    end
   end
 
   -- Reacciones de audio centralizadas (daño, miedo alto, game over)
   local f = game.fear or 0
   local pf = game._audioFear or 0
   if f > pf + 0.5 then
-    Audio.playSfx("playerHurt", math.min(0.85, 0.45 + (f - pf) * 0.02))
-    if f >= 88 then Audio.playSfx("fearPulse", 0.55) end
+    Audio.playSfx("herido", math.min(1, 0.6 + (f - pf) * 0.02))
   end
+  if f >= 80 and game.state == "playing" then Audio.playSfx("latido") end      -- a punto de perder
   game._audioFear = f
   if game.state == "gameover" then
     if not game._overPlayed then
@@ -6215,7 +6237,8 @@ function love.update(dt)
       clearRun()
       game.newRecord = Save.recordRun(game.wave or 1, game.elapsed or 0)
       game.lochasGanadas = earnLochas()
-      Audio.playSfx("gameOver", 0.9)
+      Audio.setScene("fin")
+      Audio.playSfx("derrota")
     end
   else
     game._overPlayed = false
@@ -6375,7 +6398,7 @@ function love.mousepressed(x, y, button)
     return
   elseif game.state == "difficulty" and button == 1 then
     local qx, qy, qw, qh = difficultyBackRect()
-    if isInsideRect(x, y, qx, qy, qw, qh) then game.state = "menu"; game.uiCooldown = 0.2; return end
+    if isInsideRect(x, y, qx, qy, qw, qh) then leaveToMenu(); return end
     if (game.uiCooldown or 0) > 0 then return end
     for i = 1, #DIFFICULTIES do
       local bx, by, bw, bh = difficultyButtonRect(i)
@@ -6384,19 +6407,19 @@ function love.mousepressed(x, y, button)
     return
   elseif game.state == "pulperia" and button == 1 then
     local qx, qy, qw, qh = pulperiaBackRect()
-    if isInsideRect(x, y, qx, qy, qw, qh) then game.state = "menu"; game.uiCooldown = 0.2; return end
+    if isInsideRect(x, y, qx, qy, qw, qh) then leaveToMenu(); return end
     if (game.uiCooldown or 0) > 0 then return end
     for i = 1, #PULPERIA do
       local bx, by, bw, bh = pulperiaBuyRect(i)
       if isInsideRect(x, y, bx, by, bw, bh) then
-        if pulperiaBuy(PULPERIA[i]) then Audio.playSfx("upgrade") end
+        Audio.playSfx(pulperiaBuy(PULPERIA[i]) and "compra" or "no_listo")
         return
       end
     end
     return
   elseif game.state == "bestiary" and button == 1 then
     local qx, qy, qw, qh = bestiaryBackRect()
-    if isInsideRect(x, y, qx, qy, qw, qh) then game.state = "menu"; game.uiCooldown = 0.2 end
+    if isInsideRect(x, y, qx, qy, qw, qh) then leaveToMenu() end
     return
   elseif (game.state == "paused" or game.state == "settings" or game.state == "abilities") and button == 1 then
     handleOverlayPress(x, y)
@@ -6497,7 +6520,7 @@ function love.touchpressed(id, x, y)
     return
   elseif game.state == "difficulty" then
     local qx, qy, qw, qh = difficultyBackRect()
-    if isInsideRect(screenX, screenY, qx, qy, qw, qh) then game.state = "menu"; game.uiCooldown = 0.2; return end
+    if isInsideRect(screenX, screenY, qx, qy, qw, qh) then leaveToMenu(); return end
     if (game.uiCooldown or 0) > 0 then return end
     for i = 1, #DIFFICULTIES do
       local bx, by, bw, bh = difficultyButtonRect(i)
@@ -6506,19 +6529,19 @@ function love.touchpressed(id, x, y)
     return
   elseif game.state == "pulperia" then
     local qx, qy, qw, qh = pulperiaBackRect()
-    if isInsideRect(screenX, screenY, qx, qy, qw, qh) then game.state = "menu"; game.uiCooldown = 0.2; return end
+    if isInsideRect(screenX, screenY, qx, qy, qw, qh) then leaveToMenu(); return end
     if (game.uiCooldown or 0) > 0 then return end
     for i = 1, #PULPERIA do
       local bx, by, bw, bh = pulperiaBuyRect(i)
       if isInsideRect(screenX, screenY, bx, by, bw, bh) then
-        if pulperiaBuy(PULPERIA[i]) then Audio.playSfx("upgrade") end
+        Audio.playSfx(pulperiaBuy(PULPERIA[i]) and "compra" or "no_listo")
         return
       end
     end
     return
   elseif game.state == "bestiary" then
     local qx, qy, qw, qh = bestiaryBackRect()
-    if isInsideRect(screenX, screenY, qx, qy, qw, qh) then game.state = "menu"; game.uiCooldown = 0.2 end
+    if isInsideRect(screenX, screenY, qx, qy, qw, qh) then leaveToMenu() end
     return
   elseif game.state == "paused" or game.state == "settings" or game.state == "abilities" then
     handleOverlayPress(screenX, screenY)
