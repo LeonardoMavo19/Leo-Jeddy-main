@@ -6375,7 +6375,9 @@ function love.keypressed(key)
   end
 end
 
-function love.mousepressed(x, y, button)
+-- istouch: copia del toque que manda el sistema como si fuera ratón; ya lo atiende love.touchpressed
+function love.mousepressed(x, y, button, istouch)
+  if istouch then return end
   if game.state == "intro" then introSkip(); return end
   if game.realMobile then return end        -- en móvil real mandan los eventos táctiles
   if button ~= 1 and button ~= 2 then return end
@@ -6471,8 +6473,8 @@ function love.mousepressed(x, y, button)
   end
 end
 
-function love.mousemoved(x, y)
-  if game.realMobile then return end
+function love.mousemoved(x, y, _, _, istouch)
+  if istouch or game.realMobile then return end
   x, y = toVirtual(x, y)
   if game.state == "settings" then handleOverlayDrag(x); return end
   local button = game.activeMouseButton
