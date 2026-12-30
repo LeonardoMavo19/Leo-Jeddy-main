@@ -2,7 +2,7 @@ function love.conf(t)
   t.identity = "survivors_arena_love"
   t.version = "11.4"
   t.window.title = "Yefferson José"
-  t.window.icon = "icon.png"          -- emblema del diamante esmeralda como icono de la app
+  t.window.icon = "icon.png"          -- Yefferson con la sombra del Silbón detrás
   t.window.width = 960
   t.window.height = 640
   t.window.resizable = true
