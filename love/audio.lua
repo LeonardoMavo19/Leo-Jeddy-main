@@ -61,6 +61,15 @@ function Audio.playSfx(name, vol, dx)
   s:play()
 end
 
+-- Sonido que dura mientras pasa algo: se llama en cada cuadro y suena en bucle solo si suena = true
+function Audio.sostiene(name, suena)
+  local s = Audio.sfx[name] and Audio.sfx[name][1][1]
+  if not s then return end
+  if not suena then s:stop(); return end
+  s:setVolume(Audio.sfxVol * Audio.master)
+  if not s:isPlaying() then s:setLooping(true); s:play() end
+end
+
 -- Llamada con la que se presenta cada jefe
 function Audio.playBoss(id) Audio.playSfx("jefe_" .. id:match("[^_]+$")) end      -- el_silbon -> jefe_silbon
 

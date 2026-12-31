@@ -8,7 +8,7 @@ local TAU = math.pi * 2
 -- Hojas: columnas (cuadros), filas (direcciones) y punto de apoyo si no es el centro
 local HOJA = {
   at_silbido = { 3, 16 }, at_grito = { 3, 16 }, at_onda = { 3, 16 }, at_animas = { 3, 16 }, at_hojas = { 3, 16 }, at_aviso = { 3, 16 },
-  at_nota = { 3, 1 }, at_lamento = { 4, 1 }, at_trampa = { 4, 1, 24, 26 }, at_tunel = { 4, 1, 20, 14 }, at_cirio = { 4, 1 },
+  at_nota = { 3, 1 }, at_lamento = { 4, 1 }, at_trampa = { 4, 1, 24, 26 }, at_charco = { 4, 1 }, at_tunel = { 4, 1, 20, 14 }, at_cirio = { 4, 1 },
   at_trampa_fin = { 6, 1, 32, 44 }, at_poof = { 6, 1 }, at_azote = { 6, 1 }, at_explosion = { 7, 1 }, at_agarre = { 6, 1 },
   at_polvo = { 6, 1, 32, 40 }, at_brote = { 6, 1, 32, 52 }, at_cura = { 5, 1, 16, 40 },
 }
@@ -69,8 +69,9 @@ function A.tiros(lista, cerca)
   lg.setColor(1, 1, 1, 1)
   for _, shot in ipairs(lista) do
     local edad = shot.animTime or 0
-    if (edad * math.sqrt(shot.vx ^ 2 + shot.vy ^ 2) < 45) == cerca then
-      celda(hojaTiro(shot), 4 + math.floor(edad * 12 + (shot.ang or 0) * 4) % 4, fila(shot.vx, shot.vy), shot.x, shot.y)
+    local lento = not shot.alto and edad * math.sqrt(shot.vx ^ 2 + shot.vy ^ 2) < 45
+    if lento == cerca and not shot.oculto then
+      celda(hojaTiro(shot), 4 + math.floor(edad * 12 + (shot.ang or 0) * 4) % 4, fila(shot.vx, shot.vy), shot.x, shot.y - (shot.alto or 0))
     end
   end
 end
@@ -129,11 +130,17 @@ function A.efectos(lista, t, suelo)
   end
 end
 
--- Peligros pegados al suelo: trampas de los duendes y dónde va a caer el puño de la mole
-function A.peligros(trampas, enemigos, t)
+-- Peligros pegados al suelo: trampas, charcos, y dónde van a caer el puño de la mole, las monedas y las lágrimas
+function A.peligros(trampas, enemigos, tiros, t)
+  for _, s in ipairs(tiros) do
+    if s.alto then
+      lg.setColor(1, 1, 1, s.vuelo - s.animTime < 0.3 and 1 or 0.6)
+      aro("at_aviso", s.tx, s.ty, 22, t)
+    end
+  end
   for _, tr in ipairs(trampas) do
-    lg.setColor(1, 1, 1, (tr.life > 2 or math.floor(tr.life * 8) % 2 == 0) and 1 or 0.45)       -- parpadea antes de irse
-    celda("at_trampa", 4 + math.floor(t * 4 + tr.x) % 4, 0, tr.x, tr.y)
+    lg.setColor(1, 1, 1, (tr.arma or 0) <= 0 and (tr.life > 2 or math.floor(tr.life * 8) % 2 == 0) and 1 or 0.45)       -- parpadea antes de irse
+    celda(tr.charco and "at_charco" or "at_trampa", 4 + math.floor(t * 4 + tr.x) % 4, 0, tr.x, tr.y)
   end
   for _, e in ipairs(enemigos) do
     if e.gstate == "windup" then

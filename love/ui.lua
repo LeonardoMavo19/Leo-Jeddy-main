@@ -169,7 +169,7 @@ end
 
 -- Bordes oscuros de la noche, en escalones con trama (bloques de 4). Se calcula una vez por tamaño.
 local BAYER = { 0, 8, 2, 10, 12, 4, 14, 6, 3, 11, 1, 9, 15, 7, 13, 5 }
-function UI.vignette(w, h)
+function UI.vignette(w, h, a)
   local cw, ch = math.ceil(w / 4), math.ceil(h / 4)
   if not UI.vig or UI.vig:getWidth() ~= cw or UI.vig:getHeight() ~= ch then
     local d = love.image.newImageData(cw, ch)
@@ -182,7 +182,7 @@ function UI.vignette(w, h)
     UI.vig = lg.newImage(d)
     UI.vig:setFilter("nearest", "nearest")
   end
-  lg.setColor(1, 1, 1, 1)
+  lg.setColor(1, 1, 1, a or 1)
   lg.draw(UI.vig, 0, 0, 0, 4, 4)
 end
 

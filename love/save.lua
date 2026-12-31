@@ -10,7 +10,7 @@ local FILE = "progreso.sav"
 local RUN_FILE = "partida.sav"   -- partida a medias, aparte para no arriesgar el progreso
 
 -- nil en musicVol/sfxVol = usar el valor por defecto del audio.
--- shop = niveles comprados en La pulpería (perks permanentes).
+-- shop = niveles comprados en La bodega (perks permanentes).
 Save.data = {
   musicVol = nil, sfxVol = nil, muted = false,
   difficulty = "majomeno",
@@ -19,36 +19,12 @@ Save.data = {
   shop = { revive = 0, ventaja = 0, reroll = 0, cana = 0 },
   tutorialSeen = false,
   bestiary = {},   -- leyendas desbloqueadas: { [clave] = true }
+  tiene = {},      -- armas y ropa compradas: { [clave] = true }; arma y ropa = lo que lleva puesto (nil = lo de siempre)
 }
 
 -- Lista fija: las claves iniciadas en nil no existen en Save.data, así que no se
 -- pueden recorrer con pairs; hay que nombrarlas para poder cargarlas del archivo.
-local KEYS = { "musicVol", "sfxVol", "muted", "difficulty", "bestWave", "bestTime", "lochas", "shop", "bestiary", "tutorialSeen" }
-local SHOP_KEYS = { "revive", "ventaja", "reroll", "cana" }
-
-function Save.serialize(d)
-  local s = d.shop or {}
-  -- bestiary es un set con claves dinámicas: se arma aparte.
-  local best = {}
-  for k, v in pairs(d.bestiary or {}) do
-    if v then best[#best + 1] = string.format("[%q] = true", tostring(k)) end
-  end
-  local bestStr = "{ " .. table.concat(best, ", ") .. " }"
-  return string.format(
-    "return {\n  musicVol = %s,\n  sfxVol = %s,\n  muted = %s,\n  difficulty = %q,\n"
-    .. "  bestWave = %d,\n  bestTime = %d,\n  lochas = %d,\n"
-    .. "  shop = { revive = %d, ventaja = %d, reroll = %d, cana = %d },\n  bestiary = %s,\n  tutorialSeen = %s,\n}\n",
-    d.musicVol and string.format("%.4f", d.musicVol) or "nil",
-    d.sfxVol and string.format("%.4f", d.sfxVol) or "nil",
-    d.muted and "true" or "false",
-    tostring(d.difficulty or "majomeno"),
-    math.floor(d.bestWave or 0),
-    math.floor(d.bestTime or 0),
-    math.floor(d.lochas or 0),
-    math.floor(s.revive or 0), math.floor(s.ventaja or 0),
-    math.floor(s.reroll or 0), math.floor(s.cana or 0),
-    bestStr, d.tutorialSeen and "true" or "false")
-end
+local KEYS = { "musicVol", "sfxVol", "muted", "difficulty", "bestWave", "bestTime", "lochas", "shop", "bestiary", "tutorialSeen", "tiene", "arma", "ropa" }
 
 -- Tabla (anidada) de números, textos y booleanos -> texto Lua
 local function dump(v)
@@ -60,6 +36,8 @@ local function dump(v)
   end
   return tostring(v)
 end
+
+function Save.serialize(d) return "return " .. dump(d) .. "\n" end
 
 function Save.writeRun(run) love.filesystem.write(RUN_FILE, "return " .. dump(run) .. "\n") end
 function Save.clearRun() love.filesystem.remove(RUN_FILE) end
@@ -91,6 +69,7 @@ function Save.load()
     for _, k in ipairs(KEYS) do
       if t[k] ~= nil then Save.data[k] = t[k] end
     end
+    if type(Save.data.tiene) ~= "table" then Save.data.tiene = {} end
   end
   return Save.data
 end
@@ -118,13 +97,14 @@ end
 function Save.selfTest()
   local src = { musicVol = 0.3, sfxVol = 0.7, muted = true, difficulty = "arrecho", bestWave = 12, bestTime = 95,
     lochas = 340, shop = { revive = 1, ventaja = 2, reroll = 0, cana = 3 },
-    bestiary = { larva = true, candileja = true }, tutorialSeen = true }
+    bestiary = { larva = true, candileja = true }, tutorialSeen = true, tiene = { yoyo = true }, arma = "yoyo" }
   local f = assert(load(Save.serialize(src)))
   local back = f()
   assert(math.abs(back.musicVol - 0.3) < 1e-3 and back.muted == true
     and back.difficulty == "arrecho" and back.bestWave == 12 and back.bestTime == 95
     and back.lochas == 340 and back.shop.revive == 1 and back.shop.ventaja == 2 and back.shop.cana == 3
-    and back.tutorialSeen == true and back.bestiary.larva == true and back.bestiary.candileja == true,
+    and back.tutorialSeen == true and back.bestiary.larva == true and back.bestiary.candileja == true
+    and back.tiene.yoyo == true and back.arma == "yoyo" and back.ropa == nil,
     "save roundtrip")
   return true
 end
